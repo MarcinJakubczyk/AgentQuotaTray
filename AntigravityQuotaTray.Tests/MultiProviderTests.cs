@@ -296,7 +296,7 @@ public sealed class MultiProviderTests : IDisposable
         Assert.Equal(ProviderDetectionMode.AutoDetect, legacy.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.Auto, legacy.PrimaryQuotaSource);
         Assert.False(legacy.ShowCodexTrayIcon);
-        Assert.Equal(24, legacy.CodexChartRangeHours);
+        Assert.Equal(24, legacy.ChartRangeHours);
 
         File.WriteAllText(store.FilePath, """
             {"PollIntervalMinutes":0,"ChartRangeHours":7,"CodexChartRangeHours":-1,"Language":"Pl",
@@ -306,7 +306,6 @@ public sealed class MultiProviderTests : IDisposable
         var validated = store.Load();
         Assert.Equal(AppSettings.DefaultPollIntervalMinutes, validated.PollIntervalMinutes);
         Assert.Equal(24, validated.ChartRangeHours);
-        Assert.Equal(24, validated.CodexChartRangeHours);
         Assert.Equal(AppLanguage.Pl, validated.Language);
         Assert.Equal(ProviderDetectionMode.AutoDetect, validated.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.AutoDetect, validated.CodexProviderMode);
@@ -315,7 +314,7 @@ public sealed class MultiProviderTests : IDisposable
         validated.AntigravityProviderMode = ProviderDetectionMode.Disabled;
         validated.CodexProviderMode = ProviderDetectionMode.Enabled;
         validated.PrimaryQuotaSource = PrimaryQuotaSource.OpenAiCodex;
-        validated.CodexChartRangeHours = 168;
+        validated.ChartRangeHours = 168;
         validated.ShowCodexTrayIcon = true;
         store.Save(validated);
         Assert.DoesNotContain("PausePollingWhenIdeClosed", File.ReadAllText(store.FilePath));
@@ -323,7 +322,7 @@ public sealed class MultiProviderTests : IDisposable
         Assert.Equal(ProviderDetectionMode.Disabled, reloaded.AntigravityProviderMode);
         Assert.Equal(ProviderDetectionMode.Enabled, reloaded.CodexProviderMode);
         Assert.Equal(PrimaryQuotaSource.OpenAiCodex, reloaded.PrimaryQuotaSource);
-        Assert.Equal(168, reloaded.CodexChartRangeHours);
+        Assert.Equal(168, reloaded.ChartRangeHours);
         Assert.True(reloaded.ShowCodexTrayIcon);
 
         reloaded.ShowCodexTrayIcon = false;
@@ -492,7 +491,7 @@ public sealed class MultiProviderTests : IDisposable
     private static int Rgb(System.Drawing.Bitmap bitmap, int x, int y) => bitmap.GetPixel(x, y).ToArgb() & 0xFFFFFF;
 
     [Fact]
-    public void Popup_CollapsesInactiveSectionsAndKeepsChartRangesIndependent()
+    public void Popup_CollapsesInactiveSectionsAndSynchronizesChartRanges()
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
@@ -581,10 +580,16 @@ public sealed class MultiProviderTests : IDisposable
                     Assert.True(store.Load().AntigravityQuotaSectionExpanded);
                     Assert.False(store.Load().CodexQuotaSectionExpanded);
 
-                    var codexRange = (ComboBox)window.FindName("CodexRangeCombo");
-                    codexRange.SelectedIndex = 2;
-                    Assert.Equal(24, settings.ChartRangeHours);
-                    Assert.Equal(168, settings.CodexChartRangeHours);
+                    var ranges = new[] { window.CodexRangeCombo, window.CreditsRangeCombo, window.AntigravityRangeCombo };
+                    var changes = 0;
+                    window.SettingsChanged += _ => changes++;
+                    foreach (var (combo, index, hours) in new[] { (ranges[0], 2, 168), (ranges[1], 0, 6), (ranges[2], 1, 24) })
+                    {
+                        combo.SelectedIndex = index;
+                        Assert.All(ranges, range => Assert.Equal(index, range.SelectedIndex));
+                        Assert.Equal(hours, store.Load().ChartRangeHours);
+                    }
+                    Assert.Equal(3, changes);
 
                     window.UpdateView(snapshot, [], settings, providers: new ProviderAvailability(true, false));
                     Assert.Equal(Visibility.Visible, agySection.Visibility);

@@ -306,7 +306,7 @@ public partial class PopupWindow : Window
             UseAiCreditsText.Foreground = InactiveRangeFg;
         }
 
-        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.Language);
+        UpdateCharts(_settings.ChartRangeHours, _settings.Language);
     }
 
     public void UpdateChartOnly(
@@ -317,28 +317,25 @@ public partial class PopupWindow : Window
     {
         _historyPoints = historyPoints;
         _modelEvents = modelEvents ?? [];
-        UpdateCharts(rangeHours, _settings.CodexChartRangeHours, language);
+        UpdateCharts(rangeHours, language);
     }
 
-    private void UpdateCharts(int antigravityRange, int codexRange, AppLanguage language)
+    private void UpdateCharts(int rangeHours, AppLanguage language)
     {
         var now = DateTimeOffset.UtcNow;
-        var antigravityCutoff = now.AddHours(-antigravityRange);
-        var codexCutoff = now.AddHours(-codexRange);
+        var cutoff = now.AddHours(-rangeHours);
 
         if (_providers.Antigravity)
         {
             var history = _historyPoints.Where(p => p.HasAntigravityData).ToArray();
-            var events = _modelEvents.Where(e => e.TimestampUtc >= antigravityCutoff).ToArray();
-            AntigravityHistoryChart.SetData(history, antigravityRange, false, language, events, now,
+            var events = _modelEvents.Where(e => e.TimestampUtc >= cutoff).ToArray();
+            AntigravityHistoryChart.SetData(history, rangeHours, false, language, events, now,
                 _settings.PollIntervalMinutes);
-            GeminiMini.Update(history, antigravityCutoff, now, p => p.G5, p => p.Gw,
+            GeminiMini.Update(history, cutoff, now, p => p.G5, p => p.Gw,
                 primaryReset: p => p.Gemini5hResetUtc, weeklyReset: p => p.GeminiWeeklyResetUtc);
-            var creditsRange = _settings.CreditsChartRangeHours ?? antigravityRange;
-            var creditsCutoff = now.AddHours(-creditsRange);
-            var credits = history.Where(p => p.T >= creditsCutoff && p.T <= now && p.Cr.HasValue).ToArray();
-            CreditsMini.Update(credits, creditsCutoff, now, p => p.Cr, autoScale: true);
-            UpdateCreditsChart(credits, creditsRange, language, _modelEvents.Where(e => e.TimestampUtc >= creditsCutoff).ToArray());
+            var credits = history.Where(p => p.T >= cutoff && p.T <= now && p.Cr.HasValue).ToArray();
+            CreditsMini.Update(credits, cutoff, now, p => p.Cr, autoScale: true);
+            UpdateCreditsChart(credits, rangeHours, language, events, now);
         }
 
         if (_providers.Codex)
@@ -353,10 +350,10 @@ public partial class PopupWindow : Window
                 })
                 .Where(p => p.HasCodexData)
                 .ToArray();
-            var events = _codexModelEvents.Where(e => e.TimestampUtc >= codexCutoff).ToArray();
-            CodexMini.Update(history, codexCutoff, now, p => p.Codex5hPercent, p => p.CodexWeeklyPercent,
+            var events = _codexModelEvents.Where(e => e.TimestampUtc >= cutoff).ToArray();
+            CodexMini.Update(history, cutoff, now, p => p.Codex5hPercent, p => p.CodexWeeklyPercent,
                 primaryReset: p => p.Codex5hResetUtc, weeklyReset: p => p.CodexWeeklyResetUtc);
-            CodexHistoryChart.SetData(history, codexRange, false, language, events, now);
+            CodexHistoryChart.SetData(history, rangeHours, false, language, events, now);
         }
 
         RebuildChartLegends();
@@ -425,10 +422,11 @@ public partial class PopupWindow : Window
         IReadOnlyList<HistoryPoint> historyPoints,
         int rangeHours,
         AppLanguage language,
-        IReadOnlyList<ModelUsageEvent> modelEvents)
+        IReadOnlyList<ModelUsageEvent> modelEvents,
+        DateTimeOffset now)
     {
         var summary = CreditsChartControl.AnalyzeCredits(historyPoints);
-        CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents);
+        CreditsChart.SetData(historyPoints, rangeHours, language, modelEvents, now);
         CreditsChartSection.Visibility = summary.HasConsumption ? Visibility.Visible : Visibility.Collapsed;
         CreditsSpentText.Visibility = CreditsChartSection.Visibility;
         CreditsChart.Visibility = historyPoints.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -483,7 +481,7 @@ public partial class PopupWindow : Window
                 AddLegendItem(CodexChartLegendPanel, Color.FromRgb(52, 211, 153), strings.LegendCodexWeekly);
             }
 
-            AddModelLegend(CodexChartLegendPanel, _codexModelEvents, _settings.CodexChartRangeHours);
+            AddModelLegend(CodexChartLegendPanel, _codexModelEvents, _settings.ChartRangeHours);
         }
     }
 
@@ -591,10 +589,7 @@ public partial class PopupWindow : Window
             ApplyLanguage(settings.Language);
             SelectComboByTag(LanguageCombo, settings.Language.ToString());
             SelectComboByTag(PollIntervalCombo, settings.PollIntervalMinutes.ToString(CultureInfo.InvariantCulture));
-            SelectComboByTag(AntigravityRangeCombo, settings.ChartRangeHours.ToString(CultureInfo.InvariantCulture));
-            settings.CreditsChartRangeHours ??= settings.ChartRangeHours;
-            SelectComboByTag(CreditsRangeCombo, settings.CreditsChartRangeHours.Value.ToString(CultureInfo.InvariantCulture));
-            SelectComboByTag(CodexRangeCombo, settings.CodexChartRangeHours.ToString(CultureInfo.InvariantCulture));
+            SelectHistoryRange(settings.ChartRangeHours);
             SelectComboByTag(AntigravityProviderCombo, settings.AntigravityProviderMode.ToString());
             SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
@@ -850,6 +845,14 @@ public partial class PopupWindow : Window
 
     private void OnSettingsToggleClick(object sender, RoutedEventArgs e) => _settingsPane.SetVisible(!IsSettingsOpen);
 
+    private void SelectHistoryRange(int hours)
+    {
+        var tag = hours.ToString(CultureInfo.InvariantCulture);
+        SelectComboByTag(AntigravityRangeCombo, tag);
+        SelectComboByTag(CodexRangeCombo, tag);
+        SelectComboByTag(CreditsRangeCombo, tag);
+    }
+
     private void OnHistoryRangeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSettingEvents || sender is not ComboBox { SelectedItem: ComboBoxItem item } ||
@@ -858,20 +861,12 @@ public partial class PopupWindow : Window
             return;
         }
 
-        if (ReferenceEquals(sender, CreditsRangeCombo))
-        {
-            _settings.CreditsChartRangeHours = hours;
-        }
-        else if (ReferenceEquals(sender, CodexRangeCombo))
-        {
-            _settings.CodexChartRangeHours = hours;
-        }
-        else
-        {
-            _settings.ChartRangeHours = hours;
-        }
+        if (_settings.ChartRangeHours == hours)
+            return;
 
-        UpdateCharts(_settings.ChartRangeHours, _settings.CodexChartRangeHours, _settings.Language);
+        _settings.ChartRangeHours = hours;
+        SelectHistoryRange(hours);
+        UpdateCharts(_settings.ChartRangeHours, _settings.Language);
         SettingsChanged?.Invoke(_settings);
     }
 

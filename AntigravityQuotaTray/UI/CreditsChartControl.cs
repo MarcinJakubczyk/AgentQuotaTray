@@ -36,6 +36,7 @@ public sealed class CreditsChartControl : FrameworkElement
 
     private IReadOnlyList<HistoryPoint> _points = [];
     private IReadOnlyList<ModelUsageEvent> _modelEvents = [];
+    private DateTimeOffset _endUtc = DateTimeOffset.UtcNow;
     private int _rangeHours = 24;
     private AppLanguage _language = AppLanguage.En;
     private Point? _hoverPos;
@@ -99,8 +100,10 @@ public sealed class CreditsChartControl : FrameworkElement
         IReadOnlyList<HistoryPoint> points,
         int rangeHours,
         AppLanguage language = AppLanguage.En,
-        IReadOnlyList<ModelUsageEvent>? modelEvents = null)
+        IReadOnlyList<ModelUsageEvent>? modelEvents = null,
+        DateTimeOffset? now = null)
     {
+        _endUtc = now ?? DateTimeOffset.UtcNow;
         _points = points;
         _rangeHours = Math.Max(1, rangeHours);
         _language = language;
@@ -194,7 +197,7 @@ public sealed class CreditsChartControl : FrameworkElement
             dc.DrawText(label, new Point(4, y - (label.Height / 2.0)));
         }
 
-        var endUtc = DateTimeOffset.UtcNow;
+        var endUtc = _endUtc;
         var startUtc = endUtc - TimeSpan.FromHours(_rangeHours);
         var spanSeconds = Math.Max(1.0, (endUtc - startUtc).TotalSeconds);
 

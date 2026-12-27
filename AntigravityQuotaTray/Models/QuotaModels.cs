@@ -354,8 +354,6 @@ public sealed class AppSettings
     public bool OpenOnHover { get; set; } = true;
     public bool AutostartEnabled { get; set; } = true;
     public int ChartRangeHours { get; set; } = 24;
-    public int? CreditsChartRangeHours { get; set; }
-    public int CodexChartRangeHours { get; set; } = 24;
     public bool ShowClaudeOnChart { get; set; } = false;
     public AppLanguage Language { get; set; } = AppLanguage.En;
     public PopupGeometry? QuotaPopupGeometry { get; set; }

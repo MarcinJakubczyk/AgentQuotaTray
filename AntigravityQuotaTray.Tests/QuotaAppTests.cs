@@ -830,13 +830,12 @@ public sealed class QuotaAppTests : IDisposable
                     Assert.Equal(System.Windows.Visibility.Visible, popup.CreditsSpentText.Visibility);
                     Assert.Equal("-42 (6h) · ~$0.42", popup.CreditsSpentText.Text);
 
-                    settings.CreditsChartRangeHours = 168;
                     popup.UpdateChartOnly([
                         new(now.AddDays(-2).AddHours(-1), 80, 0, 100, 3, 2358),
                         new(now.AddDays(-2), 80, 0, 100, 3, 2300),
                         new(now.AddHours(-2), 80, 0, 100, 3, 2336),
                         new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
-                    ], 6, AppLanguage.Pl);
+                    ], 168, AppLanguage.Pl);
                     Assert.Equal("-100 (7d) · ~4,90 zł", popup.CreditsSpentText.Text);
 
                     // Switch to flat range -> hidden again
