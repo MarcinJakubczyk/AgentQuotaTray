@@ -630,7 +630,7 @@ internal sealed class TrayPopupController : IDisposable
         }
 
         if (e.ChangedButton != System.Windows.Input.MouseButton.Left || e.ClickCount != 2 ||
-            PopupResize.IsResizeTarget(_window, e.GetPosition(_window)) || !IsPresentationBackground(source))
+            PopupResize.IsResizeTarget(_window, e.GetPosition(_window), e.OriginalSource) || !IsPresentationBackground(source))
         {
             return;
         }

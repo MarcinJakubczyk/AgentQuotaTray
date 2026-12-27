@@ -42,16 +42,27 @@ internal sealed class PopupResize
         };
     }
 
-    internal static bool IsResizeTarget(Window window, Point point) => HitTest(window, point) != ResizeEdge.None;
+    internal static bool IsResizeTarget(Window window, Point point, object source) => HitTest(window, point, source) != ResizeEdge.None;
 
-    private static ResizeEdge HitTest(Window window, Point point) =>
-        PopupPresentation.IsActive(window) ? ResizeEdge.None :
-        (point.X < EdgeGrip ? ResizeEdge.Left : point.X >= window.ActualWidth - EdgeGrip ? ResizeEdge.Right : ResizeEdge.None) |
-        (point.Y < EdgeGrip ? ResizeEdge.Top : point.Y >= window.ActualHeight - EdgeGrip ? ResizeEdge.Bottom : ResizeEdge.None);
+    private static ResizeEdge HitTest(Window window, Point point, object source)
+    {
+        // WPF routes input from a child Popup through its owner even across HWND boundaries.
+        if (point.X < 0 || point.Y < 0 || point.X >= window.ActualWidth || point.Y >= window.ActualHeight ||
+            source is not DependencyObject target ||
+            PresentationSource.FromDependencyObject(target) != PresentationSource.FromVisual(window) ||
+            PopupPresentation.IsActive(window))
+        {
+            return ResizeEdge.None;
+        }
+
+        return
+            (point.X < EdgeGrip ? ResizeEdge.Left : point.X >= window.ActualWidth - EdgeGrip ? ResizeEdge.Right : ResizeEdge.None) |
+            (point.Y < EdgeGrip ? ResizeEdge.Top : point.Y >= window.ActualHeight - EdgeGrip ? ResizeEdge.Bottom : ResizeEdge.None);
+    }
 
     private void OnQueryCursor(object sender, QueryCursorEventArgs e)
     {
-        var edge = _edges == ResizeEdge.None ? HitTest(_window, Mouse.GetPosition(_window)) : _edges;
+        var edge = _edges == ResizeEdge.None ? HitTest(_window, Mouse.GetPosition(_window), e.OriginalSource) : _edges;
         if (edge == ResizeEdge.None)
         {
             return;
@@ -69,7 +80,7 @@ internal sealed class PopupResize
 
     private void OnMouseDown(object sender, MouseButtonEventArgs e)
     {
-        var edges = HitTest(_window, e.GetPosition(_window));
+        var edges = HitTest(_window, e.GetPosition(_window), e.OriginalSource);
         _handle = new WindowInteropHelper(_window).Handle;
         if (edges == ResizeEdge.None || !NativeMethods.GetCursorPos(out _pointer) ||
             !NativeMethods.GetWindowRect(_handle, out _start) || !_window.CaptureMouse())

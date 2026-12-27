@@ -18,7 +18,7 @@ internal sealed class PopupBackgroundDrag
         {
             var position = e.GetPosition(window);
             _start = e.ClickCount == 1 && !PopupPresentation.IsActive(window) &&
-                !PopupResize.IsResizeTarget(window, position) &&
+                !PopupResize.IsResizeTarget(window, position, e.OriginalSource) &&
                 (IsBackground(frame, body, e.OriginalSource) || IsBackground(settings, settingsScroll, e.OriginalSource))
                 ? position
                 : null;
