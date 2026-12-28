@@ -15,6 +15,7 @@ public static class TrayIconRenderer
     private static readonly Color CodexFiveHourTrack = Color.FromArgb(28, 67, 86);
     private static readonly Color CodexWeeklyTrack = Color.FromArgb(34, 45, 86);
     private static readonly Color AntigravityRing = Color.FromArgb(48, 212, 131);
+    private static readonly Color CopilotViolet = Color.FromArgb(168, 85, 247);
     private static readonly Color CodexRing = Color.FromArgb(130, 145, 255);
     private static readonly Color RingTrack = Color.FromArgb(57, 64, 75);
     private static readonly Color ModerateTrack = Color.FromArgb(72, 66, 59);
@@ -32,6 +33,11 @@ public static class TrayIconRenderer
         var codex = resolvedSource == PrimaryQuotaSource.OpenAiCodex;
         var fiveHourColor = codex ? CodexFiveHour : GetStatusColor(fiveHour?.Status ?? QuotaStatus.Unknown);
         var weeklyColor = codex ? CodexWeekly : GetStatusColor(weekly?.Status ?? QuotaStatus.Unknown);
+        if (resolvedSource == PrimaryQuotaSource.GitHubCopilot)
+        {
+            fiveHourColor = weeklyColor = CopilotViolet;
+            if (style == TrayIconStyle.NumberWithWeeklyBar) fiveHour = weekly;
+        }
         using var bitmap = new Bitmap(IconSize, IconSize, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -44,7 +50,9 @@ public static class TrayIconRenderer
         switch (style)
         {
             case TrayIconStyle.DualBars:
-                DrawDualBars(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex);
+                if (resolvedSource == PrimaryQuotaSource.GitHubCopilot)
+                    DrawHorizontalBar(g, new RectangleF(2.5f, 10, IconSize - 5f, 12), weekly, CopilotViolet, InnerTrack);
+                else DrawDualBars(g, fiveHour, weekly, fiveHourColor, weeklyColor, codex);
                 break;
             case TrayIconStyle.RingGauge:
                 DrawRingGauge(g, fiveHour, weekly, resolvedSource);
@@ -77,6 +85,12 @@ public static class TrayIconRenderer
         if (snapshot is null)
         {
             raw = strings.TooltipLoading;
+        }
+        else if (resolvedSource == PrimaryQuotaSource.GitHubCopilot)
+        {
+            var value = weekly is not null ? $"{weekly.RemainingPercent}%" :
+                snapshot.Copilot?.PremiumInteractions?.Unlimited == true ? strings.CopilotUnlimited : strings.CopilotNoData;
+            raw = $"{strings.StatusCopilotSource} · {value}";
         }
         else if (fiveHour is null && weekly is null)
         {
@@ -157,7 +171,7 @@ public static class TrayIconRenderer
     private static void DrawRingGauge(Graphics g, QuotaBucket? fiveHour, QuotaBucket? weekly, PrimaryQuotaSource source)
     {
         var codex = source == PrimaryQuotaSource.OpenAiCodex;
-        var providerColor = codex ? CodexRing : AntigravityRing;
+        var providerColor = source == PrimaryQuotaSource.GitHubCopilot ? CopilotViolet : codex ? CodexRing : AntigravityRing;
         var dual = fiveHour is not null && weekly is not null;
         DrawQuotaRing(g, weekly ?? fiveHour, providerColor, 4f, 4.5f);
         if (weekly is not null && fiveHour is not null)

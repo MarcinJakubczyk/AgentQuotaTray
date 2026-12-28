@@ -133,6 +133,33 @@ public sealed record StringBundle(
     string UsdPlnInvalidRateError,
     string UsdPlnConversionUnavailableShort)
 {
+    private bool Pl => NumberLocale == "pl-PL";
+    public string GitHubCopilotProviderLabel => Pl ? "Dostawca GitHub Copilot" : "GitHub Copilot provider";
+    public string StatusCopilotSource => Pl ? "GitHub Copilot · limit miesięczny" : "GitHub Copilot · monthly quota";
+    public string CopilotPremium => Pl ? "Zapytania premium" : "Premium Requests";
+    public string CopilotRemaining => Pl ? "Pozostało w miesiącu" : "Remaining this month";
+    public string CopilotInput => Pl ? "Wejście" : "Input";
+    public string CopilotChat => Pl ? "Czat" : "Chat";
+    public string CopilotCompletions => Pl ? "Uzupełnienia" : "Completions";
+    public string CopilotUnlimited => Pl ? "Bez limitu" : "Unlimited";
+    public string CopilotOverage => Pl ? "Ponad limit" : "Overage";
+    public string CopilotNoData => Pl ? "brak danych" : "no data";
+    public string CopilotActual => Pl ? "rzeczywiste" : "actual";
+    public string CopilotEstimate => Pl ? "szacunek — ekwiwalent tokenowy" : "estimate — token equivalent";
+    public string CopilotEnvironment => Pl ? "Środowisko" : "Environment";
+    public string CopilotPlan(CopilotPlanTier tier) => tier switch
+    {
+        CopilotPlanTier.ProPlus => "Pro+",
+        CopilotPlanTier.Unknown => "",
+        _ => tier.ToString()
+    };
+    public string CopilotNotice(CopilotQuotaAuthState state) => state switch
+    {
+        CopilotQuotaAuthState.Unauthorized => Pl ? "Zaloguj się do GitHub, aby zobaczyć limit." : "Sign in to GitHub to see your quota.",
+        CopilotQuotaAuthState.PolicyRestricted => Pl ? "Organizacja ogranicza dostęp do limitów." : "Your organization limits access to quota data.",
+        _ => Pl ? "Dane o limicie są chwilowo niedostępne." : "Quota data is temporarily unavailable."
+    };
+
     internal SessionAnalyticsStrings Analytics => NumberLocale == "pl-PL" ? SessionAnalyticsStrings.Polish : SessionAnalyticsStrings.English;
 
     internal string DescribeSessionRunState(SessionRunState state) => state switch
@@ -216,7 +243,7 @@ public static class AppStrings
         ShowSessionMonitorIcon: "Show Session Monitor icon in the system tray",
         SessionSettings: "Session Monitor settings",
         EnableLiveHud: "Floating Fire & Ice HUD notifications",
-        EnableLiveHudTooltip: "Shows floating alerts for Codex and Antigravity activity. Enable the HUD to choose which messages appear.",
+        EnableLiveHudTooltip: "Shows floating alerts for Codex, GitHub Copilot and Antigravity activity. Enable the HUD to choose which messages appear.",
         PromptCompletedHudLabel: "Prompt finished",
         WarmCacheHudLabel: "Warm cache countdown",
         ExpiringCacheHudLabel: "Cache cooling",
@@ -346,7 +373,7 @@ public static class AppStrings
         ShowSessionMonitorIcon: "Pokaż ikonę Monitora sesji w zasobniku",
         SessionSettings: "Ustawienia Monitora sesji",
         EnableLiveHud: "Pływające powiadomienia HUD „Ogień i Lód”",
-        EnableLiveHudTooltip: "Pokazuje pływające komunikaty o pracy Codexa i Antigravity. Włącz HUD, aby wybrać, które komunikaty mają się pojawiać.",
+        EnableLiveHudTooltip: "Pokazuje pływające komunikaty o pracy Codexa, GitHub Copilot i Antigravity. Włącz HUD, aby wybrać, które komunikaty mają się pojawiać.",
         PromptCompletedHudLabel: "Koniec pracy nad zapytaniem",
         WarmCacheHudLabel: "Odliczanie ciepłego cache",
         ExpiringCacheHudLabel: "Cache stygnie",
@@ -504,7 +531,7 @@ internal sealed record SessionAnalyticsStrings
         CategoryTips = ["Use /compact before sending another request in a large context.", "Keep the same model to reuse its cached context.", "Send related requests within five minutes to reuse the cache.", "Split a long task into smaller requests or lower the reasoning effort.", "Keep the context small and reuse warm cache."],
         WeightTips = ["Keep related work together to reuse context.", "Monitor context before adding more material.", "Consider compacting the context or narrowing the next task.", "Split independent tasks into separate sessions."],
         Tags = ["Costly request", "Large context", "Model switch", "Cold cache", "Tool loop", "High cache hit"],
-        Advice = ["The prompt cache is likely reusable.", "Cache reuse is less likely.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache."],
+        Advice = ["The prompt cache is likely reusable.", "Cache reuse is less likely.", "Resuming may reload the context as fresh input.", "The model changed and reloaded the context without a cache hit.", "The active tool loop has reached {0} steps.", "This request used at least 2.5% of the five-hour limit.", "Consider /compact before the next request.", "At least 80% of the input came from cache.", "Enable local Copilot OpenTelemetry export to measure cache reads and writes."],
         TimelineModes = ["Tokens by turn", "Cost by turn", "Context and cost"],
     };
 
@@ -547,7 +574,7 @@ internal sealed record SessionAnalyticsStrings
         CategoryTips = ["Użyj /compact przed kolejnym zapytaniem w dużym kontekście.", "Pozostań przy tym samym modelu, aby ponownie użyć kontekstu z cache.", "Wysyłaj powiązane zapytania w ciągu pięciu minut, aby wykorzystać cache.", "Podziel długie zadanie na mniejsze zapytania lub zmniejsz poziom rozumowania.", "Utrzymuj mały kontekst i korzystaj z ciepłego cache."],
         WeightTips = ["Grupuj powiązaną pracę, aby ponownie używać kontekstu.", "Sprawdź kontekst przed dodaniem kolejnych materiałów.", "Rozważ skompaktowanie kontekstu lub zawężenie kolejnego zadania.", "Rozdziel niezależne zadania na osobne sesje."],
         Tags = ["Kosztowne zapytanie", "Duży kontekst", "Zmiana modelu", "Zimny cache", "Pętla narzędzi", "Wysoki udział cache"],
-        Advice = ["Ponowne użycie cache jest prawdopodobne.", "Szansa na odczyt z cache spada.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache."],
+        Advice = ["Ponowne użycie cache jest prawdopodobne.", "Szansa na odczyt z cache spada.", "Wznowienie może przeładować kontekst jako świeże wejście.", "Zmiana modelu przeładowała kontekst bez użycia cache.", "Aktywna pętla narzędzi osiągnęła {0} kroków.", "Zapytanie zużyło co najmniej 2,5% limitu 5 h.", "Rozważ /compact przed kolejnym zapytaniem.", "Co najmniej 80% wejścia pochodziło z cache.", "Włącz lokalny eksport OpenTelemetry w Copilot, aby mierzyć odczyt i zapis cache."],
         TimelineModes = ["Tokeny w kolejnych turach", "Koszt w kolejnych turach", "Kontekst i koszt"],
     };
 }

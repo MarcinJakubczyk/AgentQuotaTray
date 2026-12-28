@@ -25,7 +25,8 @@ internal static class SessionAnalysisRules
     };
 
     internal static bool ColdMiss(SessionTurn turn) =>
-        turn.SincePreviousTurn > ColdGap && turn.Tokens.Context > 0 && turn.Tokens.Cache == 0;
+        turn.SincePreviousTurn > ColdGap && turn.Tokens.Context > 0 && turn.Tokens.Cache == 0 &&
+        (turn.CopilotMetrics is null || turn.CopilotMetrics.CacheReadTokens == 0);
 
     internal static SessionRunState RunState(SessionTelemetryLog log, DateTimeOffset now) =>
         now - log.LastActivityUtc >= StaleAfter ? SessionRunState.Idle : log.RunState;
@@ -38,6 +39,9 @@ internal static class SessionAnalysisRules
 
     internal static (CacheWarmthState Warmth, TimeSpan? Ttl) Cache(SessionTelemetryLog log, DateTimeOffset now, CacheProfile profile)
     {
+        if (log.Provider == AiProvider.GitHubCopilot && log.Turns.LastOrDefault()?.CopilotMetrics?.CacheReadTokens is null)
+            return (CacheWarmthState.Cold, null);
+
         if (log.LastCacheActivityUtc is not { } timestamp || log.CacheInvalidated)
         {
             return (CacheWarmthState.Cold, log.ContextTokens >= CacheContextThreshold ? TimeSpan.Zero : null);

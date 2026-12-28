@@ -342,6 +342,90 @@
                         </StackPanel>
                     </StackPanel>
 
+                    <StackPanel x:Name="GitHubCopilotSection" Typography.NumeralAlignment="Tabular">
+                        <ToggleButton x:Name="GitHubCopilotHeader" IsChecked="True" Click="OnProviderSectionClick"
+                                      Style="{StaticResource ProviderHeaderStyle}"
+                                      AutomationProperties.Name="GitHub Copilot">
+                            <StackPanel Orientation="Horizontal">
+                                <Image x:Name="GitHubCopilotHeaderIcon" Width="14" Height="14" Margin="0,0,7,0" />
+                                <TextBlock Text="GitHub Copilot" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <StackPanel x:Name="GitHubCopilotContent">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=GitHubCopilotHeader}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <!-- GitHubCopilot Card -->
+                            <Border x:Name="GitHubCopilotLimitCard" Background="#202026" BorderBrush="#2C2C35" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,5">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Image x:Name="GitHubCopilotCardIcon" Width="14" Height="14" Margin="0,0,7,0" ToolTip="GitHub Copilot" />
+                                            <TextBlock Text="GitHub Copilot" VerticalAlignment="Center" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" />
+                                            <Border x:Name="CopilotPlanBadge" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" Background="#493264">
+                                                <TextBlock x:Name="CopilotPlanText" Foreground="#F3E8FF" FontSize="11" FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                        <ui:HistoryMiniature x:Name="CopilotMini" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" />
+                                    </Grid>
+
+                                    <StackPanel x:Name="CopilotPremiumRow" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock x:Name="CopilotPremiumLabel" Text="" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ui:ResetProgressPill x:Name="CopilotPremiumResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="CopilotPremiumPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Height="7" Margin="0,0,0,3">
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
+                                            <Border x:Name="CopilotPremiumBarFill" Style="{StaticResource QuotaBarFillStyle}" />
+                                        </Grid>
+                                        <TextBlock x:Name="CopilotPremiumDetail" Foreground="#D4D4D8" FontSize="11" Margin="0,0,0,5" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="CopilotCompletionsRow" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock x:Name="CopilotCompletionsLabel" Text="" Foreground="#D4D4D8" FontSize="11.5" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <ui:ResetProgressPill x:Name="CopilotCompletionsResetPill" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="CopilotCompletionsPctText" Text="--" Foreground="#22C55E" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Height="7" Margin="0,0,0,3">
+                                            <Border Background="#2E2E38" CornerRadius="3.5" />
+                                            <Border x:Name="CopilotCompletionsBarFill" Style="{StaticResource QuotaBarFillStyle}" />
+                                        </Grid>
+                                        <TextBlock x:Name="CopilotCompletionsDetail" Foreground="#D4D4D8" FontSize="11" Margin="0,0,0,5" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="CopilotBilling" Foreground="#E9D5FF" FontSize="11.5" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="CopilotStatusNotice" Foreground="#D4D4D8" FontSize="11.5" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <Popup x:Name="CopilotPreview" PlacementTarget="{Binding ElementName=CopilotMini}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade">
+                                <Border x:Name="CopilotHistoryCard" Width="400" Background="#202026" BorderBrush="#52525B" BorderThickness="1" CornerRadius="9" Padding="11,9">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                            <TextBlock x:Name="CopilotHistoryTitleText" Foreground="#F4F4F5" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="CopilotRangeCombo" Width="62" Margin="8,0,0,0" SelectionChanged="OnHistoryRangeChanged">
+                                                <ComboBoxItem Content="6h" Tag="6" />
+                                                <ComboBoxItem Content="24h" Tag="24" />
+                                                <ComboBoxItem Content="7d" Tag="168" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <ui:HistoryChartControl x:Name="CopilotHistoryChart" IsCopilotChart="True" Height="144" />
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                        </StackPanel>
+                    </StackPanel>
+
                 </StackPanel>
             </ScrollViewer>
 
@@ -392,12 +476,20 @@
                             <ComboBoxItem Tag="Disabled" />
                         </ComboBox>
 
+                        <TextBlock x:Name="GitHubCopilotProviderLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="GitHubCopilotProviderCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
+                            <ComboBoxItem Tag="AutoDetect" />
+                            <ComboBoxItem Tag="Enabled" />
+                            <ComboBoxItem Tag="Disabled" />
+                        </ComboBox>
+
                         <TextBlock x:Name="PrimarySourceLabel" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
                         <ComboBox x:Name="PrimarySourceCombo" Margin="0,0,0,8" SelectionChanged="OnProviderSettingChanged">
                             <ComboBoxItem Tag="Auto" />
                             <ComboBoxItem Tag="AntigravityGemini" />
                             <ComboBoxItem Tag="AntigravityClaude" />
                             <ComboBoxItem Tag="OpenAiCodex" />
+                            <ComboBoxItem Tag="GitHubCopilot" />
                         </ComboBox>
 
                         <CheckBox x:Name="ShowCodexIconCheck" Margin="0,0,0,8"

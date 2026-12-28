@@ -12,12 +12,14 @@ internal static class SessionReceiptBuilder
         var turnsByPrompt = log.Turns.ToLookup(turn => turn.PromptIndex);
         var (sessionTokens, sessionWeight) = Sum(log.Turns, estimate);
         var isCodex = log.Provider == AiProvider.Codex;
+        var isCopilot = log.Provider == AiProvider.GitHubCopilot;
         var promptIndices = log.Prompts.Select(prompt => prompt.Index).ToHashSet();
         var unattributed = log.Turns.Where(turn => turn.PromptIndex is not { } index || !promptIndices.Contains(index));
-        var sessionPrepaid = !isCodex && calibration.UnattributedSessionCredits.TryGetValue(log.Id, out var unattributedCredits)
+        var sessionPrepaid = !isCodex && !isCopilot && calibration.UnattributedSessionCredits.TryGetValue(log.Id, out var unattributedCredits)
             ? unattributedCredits.Combine(estimate)
             : default;
         var sessionCost = isCodex ? calibration.Codex.Cost(calibration.Codex.Weights(unattributed), default) :
+            isCopilot ? default :
             estimate.Estimate(Math.Max(0, Sum(unattributed, estimate).Weight - sessionPrepaid.CreditWeight));
         var receipts = new List<UserPromptReceipt>(log.Prompts.Count);
 
@@ -25,12 +27,16 @@ internal static class SessionReceiptBuilder
         {
             var turns = turnsByPrompt[prompt.Index].ToArray();
             var (tokens, weight) = Sum(turns, estimate);
+            var copilotPromptMetrics = isCopilot ? AggregateCopilotMetrics(turns) : null;
             var observed = calibration.Observations.GetValueOrDefault(new ReceiptKey(log.Provider, log.Id, prompt.Index));
             QuotaWeights? quotaWeights = isCodex ? calibration.Codex.Weights(turns) : null;
-            var prepaid = !isCodex && calibration.CreditObservations.TryGetValue(new ReceiptKey(log.Provider, log.Id, prompt.Index), out var observedCredits)
-                ? observedCredits.Combine(estimate)
-                : default;
+            var prepaid = isCopilot
+                ? ToCopilotPrepaid(copilotPromptMetrics, weight)
+                : !isCodex && calibration.CreditObservations.TryGetValue(new ReceiptKey(log.Provider, log.Id, prompt.Index), out var observedCredits)
+                    ? observedCredits.Combine(estimate)
+                    : default;
             var cost = quotaWeights is { } scoped ? calibration.Codex.Cost(scoped, observed) :
+                isCopilot ? default :
                 observed.Combine(weight - prepaid.CreditWeight, estimate);
             sessionCost = new QuotaCost(sessionCost.FiveHourPercent + cost.FiveHourPercent,
                 sessionCost.WeeklyPercent + cost.WeeklyPercent);
@@ -49,7 +55,8 @@ internal static class SessionReceiptBuilder
                 ObservedFiveHourWeight = observed.FiveHourWeight,
                 ObservedWeeklyWeight = observed.WeeklyWeight,
                 QuotaWeights = quotaWeights,
-                PrepaidCredits = prepaid
+                PrepaidCredits = prepaid,
+                CopilotMetrics = copilotPromptMetrics
             });
         }
 
@@ -57,6 +64,10 @@ internal static class SessionReceiptBuilder
         TurnCost EstimateTurn(SessionTurn turn)
         {
             var weight = estimate.Weight(turn.Tokens, turn.Model);
+            if (isCopilot)
+            {
+                return new(null, null, turn.CopilotMetrics?.AiCredits ?? 0);
+            }
             if (!isCodex && calibration.TurnCredits.TryGetValue(turn, out var credits))
             {
                 return new(null, null, credits > 0 ? credits : estimate.EstimateCredits(weight));
@@ -82,6 +93,16 @@ internal static class SessionReceiptBuilder
         }
 
         profile ??= CacheProfile.Default;
+        var sessionCopilotMetrics = isCopilot ? AggregateCopilotMetrics(log.Turns) : null;
+        if (isCopilot)
+        {
+            sessionPrepaid = ToCopilotPrepaid(sessionCopilotMetrics, sessionWeight);
+            if (log.CopilotTotalPremiumRequests is { } total)
+            {
+                sessionCopilotMetrics = (sessionCopilotMetrics ?? new CopilotUsageMetrics(null, null, null, null, false, null, false, null, false))
+                    with { PremiumRequests = total, PremiumRequestsObserved = true };
+            }
+        }
         var (warmth, ttl) = SessionAnalysisRules.Cache(log, now, profile);
         return new ConversationSession(log, SessionAnalysisRules.RunState(log, now), warmth, ttl, log.ContextTokens,
             sessionTokens, sessionWeight, sessionCost, receipts.AsReadOnly(), Summaries(log, links))
@@ -90,8 +111,77 @@ internal static class SessionReceiptBuilder
             PrepaidCredits = sessionPrepaid,
             CacheProfile = profile,
             Capacity = estimate,
-            TurnCosts = log.Turns.Select(EstimateTurn).ToArray()
+            TurnCosts = log.Turns.Select(EstimateTurn).ToArray(),
+            CopilotMetrics = sessionCopilotMetrics
         };
+    }
+
+    private static PrepaidCreditCost ToCopilotPrepaid(CopilotUsageMetrics? metrics, double weight)
+    {
+        if (metrics?.AiCredits is not { } credits || credits <= 0)
+        {
+            return default;
+        }
+
+        return metrics.AiCreditsObserved
+            ? new PrepaidCreditCost(credits, ObservedCredits: credits, ObservedWeight: weight, CreditWeight: weight)
+            : new PrepaidCreditCost(credits, ObservedCredits: 0, ObservedWeight: 0, CreditWeight: weight);
+    }
+
+    internal static CopilotUsageMetrics? AggregateCopilotMetrics(IReadOnlyList<SessionTurn> turns)
+    {
+        if (turns.Count == 0)
+        {
+            return null;
+        }
+
+        long? input = null, output = null, cacheRead = null, cacheWrite = null;
+        double? credits = null, prem = null;
+        var anyEstimatedTokens = false;
+        var anyCredits = false;
+        var allCreditsObserved = true;
+        var anyPrem = false;
+        var allPremObserved = true;
+
+        foreach (var turn in turns)
+        {
+            if (turn.CopilotMetrics is not { } m) continue;
+            if (m.InputTokens.HasValue) input = (input ?? 0) + m.InputTokens.Value;
+            if (m.OutputTokens.HasValue) output = (output ?? 0) + m.OutputTokens.Value;
+            if (m.CacheReadTokens.HasValue) cacheRead = (cacheRead ?? 0) + m.CacheReadTokens.Value;
+            if (m.CacheWriteTokens.HasValue) cacheWrite = (cacheWrite ?? 0) + m.CacheWriteTokens.Value;
+            anyEstimatedTokens |= m.TokensEstimated;
+
+            if (m.AiCredits.HasValue)
+            {
+                credits = (credits ?? 0) + m.AiCredits.Value;
+                anyCredits = true;
+                allCreditsObserved &= m.AiCreditsObserved;
+            }
+
+            if (m.PremiumRequests.HasValue)
+            {
+                prem = (prem ?? 0) + m.PremiumRequests.Value;
+                anyPrem = true;
+                allPremObserved &= m.PremiumRequestsObserved;
+            }
+        }
+
+        if (!input.HasValue && !output.HasValue && !cacheRead.HasValue && !cacheWrite.HasValue && !anyCredits && !anyPrem)
+        {
+            return null;
+        }
+
+        return new CopilotUsageMetrics(
+            input,
+            output,
+            cacheRead,
+            cacheWrite,
+            anyEstimatedTokens,
+            credits,
+            anyCredits && allCreditsObserved,
+            prem,
+            anyPrem && allPremObserved);
     }
 
     private static (SessionTokenUsage Tokens, double Weight) Sum(IEnumerable<SessionTurn> turns, QuotaCapacityEstimate estimate)

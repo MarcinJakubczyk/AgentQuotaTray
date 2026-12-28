@@ -35,9 +35,19 @@ public sealed class SessionCostAdvisor
                     latest.Tokens, turnCost, latest.PromptIndex));
             }
 
-            if (latest.Tokens.CacheHit >= SessionAnalysisRules.HighCacheHit)
+            if (latest.Tokens.CacheHit >= SessionAnalysisRules.HighCacheHit &&
+                (latest.CopilotMetrics is null || latest.CopilotMetrics.CacheReadTokens.HasValue))
             {
                 advice.Add(new SessionAdvice(SessionAdviceKind.HighCacheHit, "At least 80% of the input came from cache.",
+                    latest.Tokens, turnCost, latest.PromptIndex));
+            }
+
+            if (session.Provider == AiProvider.GitHubCopilot &&
+                session.Turns.Any(t => t.CopilotMetrics?.InputTokens.HasValue == true) &&
+                session.Turns.All(t => t.CopilotMetrics?.CacheReadTokens is null))
+            {
+                advice.Add(new SessionAdvice(SessionAdviceKind.CopilotEnableOtel,
+                    "Enable GitHub Copilot OpenTelemetry export to measure prompt-cache reads and writes.",
                     latest.Tokens, turnCost, latest.PromptIndex));
             }
         }

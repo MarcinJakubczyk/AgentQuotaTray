@@ -95,6 +95,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         {
             _costs = _turns.Select(turn =>
             {
+                if (_provider == AiProvider.GitHubCopilot) return new TurnCost(null, null, turn.CopilotMetrics?.AiCredits ?? 0);
                 if (_provider == AiProvider.Codex) return default;
                 var cost = capacity.Estimate(capacity.Weight(turn.Tokens, turn.Model));
                 return new TurnCost(cost.FiveHourPercent, cost.WeeklyPercent);
@@ -227,8 +228,11 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     {
         var labels = _strings.Analytics;
         var x = PlotLeft;
-        foreach (var (name, brush) in new[] { (labels.Cache, Cache), (labels.Fresh, Fresh), (labels.Output, Output) })
+        var unknownCache = _provider == AiProvider.GitHubCopilot && _turns.Any(t => t.CopilotMetrics?.CacheReadTokens is null);
+        var inputLabel = unknownCache ? _strings.CopilotInput : labels.Fresh;
+        foreach (var (name, brush) in new[] { (labels.Cache, Cache), (inputLabel, Fresh), (labels.Output, Output) })
         {
+            if (brush == Cache && unknownCache && _turns.All(t => t.CopilotMetrics?.CacheReadTokens is null)) continue;
             drawing.DrawRectangle(brush, null, new Rect(x, 22, 7, 5));
             x += 11;
             x += DrawLabel(drawing, name, x, 17, Muted) + 13;
@@ -251,7 +255,11 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             drawing.DrawRectangle(Fresh, null, new Rect(left, inputY, barWidth, Math.Max(0, cacheY - inputY)));
             drawing.DrawRectangle(_modelColors[i], null, new Rect(x - width / 2, PlotBottom + 2, width, 4));
             var output = new Point(x, ValueY(turn.Tokens.Out, _peakTokens));
-            if (previous is { } point)
+            if (_provider == AiProvider.GitHubCopilot && turn.CopilotMetrics?.OutputTokens is null)
+            {
+                previous = null;
+            }
+            else if (previous is { } point)
             {
                 drawing.DrawLine(OutputPen, point, output);
             }
@@ -259,7 +267,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             {
                 drawing.DrawEllipse(Output, null, output, 2, 2);
             }
-            previous = output;
+            if (_provider != AiProvider.GitHubCopilot || turn.CopilotMetrics?.OutputTokens is not null) previous = output;
 
             if (turn.CacheBust || SessionAnalysisRules.ColdMiss(turn))
             {
@@ -282,7 +290,8 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             return Muted;
         }
 
-        var key = _provider == AiProvider.Codex ? $"codex:{turn.Model.ToLowerInvariant()}" :
+        var key = _provider == AiProvider.GitHubCopilot ? $"copilot:{turn.Model.ToLowerInvariant()}" :
+            _provider == AiProvider.Codex ? $"codex:{turn.Model.ToLowerInvariant()}" :
             ModelNameFormatter.Parse(turn.Model).FamilyKey;
         if (!colors.TryGetValue(key, out var color))
         {
@@ -322,13 +331,15 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         }
 
         var hasQuota = _costs.Any(cost => Percent(cost).HasValue);
-        if (hasQuota || _peakCredits > 0 || combined)
+        var hasCredits = _peakCredits > 0 || (_provider == AiProvider.GitHubCopilot && _turns.Any(t => t.CopilotMetrics?.AiCredits.HasValue == true));
+        if (hasQuota || hasCredits || combined)
         {
             left += DrawLabel(drawing, _strings.NumberLocale == "pl-PL" ? "Maks." : "Max.", left, 17, Muted) + 10;
         }
         if (hasQuota) Legend(Fresh, QuotaLabel(_peakQuota));
-        if (_peakCredits > 0) Legend(Output, SessionPopupText.PrepaidMoney(_peakCredits, _strings, usdPlnRate: _usdPlnRate));
-        if (!hasQuota && _peakCredits == 0)
+        if (hasCredits) Legend(Output, SessionPopupText.PrepaidMoney(_peakCredits, _strings,
+            _provider == AiProvider.GitHubCopilot && _turns.All(t => t.CopilotMetrics?.AiCreditsObserved == true) ? "" : "~", _usdPlnRate));
+        if (!hasQuota && !hasCredits)
         {
             left += DrawLabel(drawing, _strings.TooltipNoData, left, 17, Muted) + 13;
         }
@@ -347,6 +358,10 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             if (!ShowTotals && CostY(cost) is { } y)
             {
                 drawing.DrawRectangle(cost.Credits > 0 ? Output : Fresh, null, new Rect(x - width / 2, y, width, PlotBottom - y));
+            }
+            else if (!ShowTotals && _provider == AiProvider.GitHubCopilot && _turns[i].CopilotMetrics?.AiCredits == 0)
+            {
+                drawing.DrawEllipse(Output, null, new Point(x, PlotBottom), 2, 2);
             }
             else if (cost.Credits == 0 && Percent(cost) == null)
             {
@@ -409,6 +424,12 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     internal string TipText(int index)
     {
         var turn = _turns[index];
+        if (_provider == AiProvider.GitHubCopilot)
+        {
+            var metrics = ShowTotals ? SessionReceiptBuilder.AggregateCopilotMetrics(_turns.Take(index + 1).ToArray()) : turn.CopilotMetrics;
+            return $"#{index + 1} · {turn.TimestampUtc.ToLocalTime():T} · {SessionPopupText.Model(_provider, turn.Model, _strings)}\n" +
+                SessionPopupText.CopilotDetails(metrics, _strings, _usdPlnRate);
+        }
         var tokens = turn.Tokens;
         var labels = _strings.Analytics;
         var cost = _costs[index];

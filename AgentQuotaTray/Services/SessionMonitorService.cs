@@ -33,11 +33,13 @@ public sealed class SessionMonitorService : IDisposable
     public SessionMonitorService(IEnumerable<ISessionTelemetrySource>? sources = null, HistoryStore? history = null,
         TimeProvider? timeProvider = null, AppLogger? logger = null)
     {
-        _sources = (sources ?? [new AntigravityTranscriptReader(), new CodexRolloutReader()]).ToArray();
+        _sources = (sources ?? [new AntigravityTranscriptReader(), new CodexRolloutReader(), new GitHubCopilotTelemetrySource()]).ToArray();
         _history = history ?? new HistoryStore();
         _clock = timeProvider ?? TimeProvider.System;
         _logger = logger;
-        _watchRoots = _sources.Select(source => Path.GetFullPath(source.WatchRoot))
+        _watchRoots = _sources.SelectMany(source => source.WatchRoots)
+            .Where(root => !string.IsNullOrWhiteSpace(root))
+            .Select(Path.GetFullPath)
             .Append(Path.GetFullPath(_history.DirectoryPath)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         _filesTimer = new Timer(_ => RefreshFromWatcher());
         _clockTimer = new Timer(_ => TickClock());
@@ -251,7 +253,9 @@ public sealed class SessionMonitorService : IDisposable
             name.Equals("transcript.jsonl", StringComparison.OrdinalIgnoreCase) ||
             path.Contains("transcript_full", StringComparison.OrdinalIgnoreCase) ||
             name.EndsWith(".pbtxt", StringComparison.OrdinalIgnoreCase) ||
-            (name.StartsWith("rollout-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)))
+            name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("workspace.yaml", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

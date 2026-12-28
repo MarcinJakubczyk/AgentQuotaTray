@@ -50,6 +50,7 @@ public sealed class LiveHudStateController
     private SessionMonitorSnapshot? _latestSnapshot;
     private ProviderAvailability _providers = new(true, true);
     private QuotaWindows _codexWindows;
+    private double? _copilotEntitlement;
     private bool _enabled = true;
     private bool _showCacheTtlCountdown = true;
     private HudOptions _options = new(new AppSettings());
@@ -87,13 +88,15 @@ public sealed class LiveHudStateController
     public bool UpdateProviders(ProviderAvailability providers, QuotaSnapshot? quota, DateTimeOffset? nowUtc = null)
     {
         var codexWindows = SessionPopupText.Windows(quota, AiProvider.Codex);
-        if (_providers == providers && _codexWindows == codexWindows)
+        var entitlement = quota?.Copilot?.PremiumInteractions is { Unlimited: false, Entitlement: > 0 } premium ? premium.Entitlement : null;
+        if (_providers == providers && _codexWindows == codexWindows && _copilotEntitlement == entitlement)
         {
             return false;
         }
 
         _providers = providers;
         _codexWindows = codexWindows;
+        _copilotEntitlement = entitlement;
         if (_latestSnapshot is not null)
         {
             return Evaluate(_latestSnapshot, _providers, nowUtc ?? _latestSnapshot.TimestampUtc);
@@ -298,6 +301,11 @@ public sealed class LiveHudStateController
     {
         var pl = _language == AppLanguage.Pl;
         var strings = AppStrings.For(_language);
+        var copilot = session.Provider == AiProvider.GitHubCopilot;
+        double? Monthly(CopilotUsageMetrics? m) => m?.PremiumRequests * 100 / _copilotEntitlement;
+        string CopilotMetric(CopilotUsageMetrics? m) => m?.AiCredits is null && Monthly(m) is { } percent
+            ? $"{(m?.PremiumRequestsObserved == true ? "" : "~")}{SessionPopupText.Percent(percent, strings)} {(pl ? "limitu miesięcznego" : "of monthly quota")}"
+            : SessionPopupText.CopilotSummary(m, strings);
         var weekly = session.Provider == AiProvider.Codex && _codexWindows != QuotaWindows.FiveHour;
         var window = weekly ? QuotaWindows.Weekly : QuotaWindows.FiveHour;
         var quotaLabel = weekly
@@ -309,6 +317,7 @@ public sealed class LiveHudStateController
             ? (pl ? $"\nSesja łącznie: {QuotaText(session.Cost)}" : $"\nSession total: {QuotaText(session.Cost)}")
             : "";
         string PromptMetric(UserPromptReceipt receipt) =>
+            copilot ? CopilotMetric(receipt.CopilotMetrics) :
             SessionPopupText.ChargedWindows(window, receipt.QuotaWeights) == QuotaWindows.None
                 ? (pl ? "Brak rozliczenia zapytania" : "Prompt usage unavailable")
                 : QuotaText(receipt.Cost);
@@ -317,7 +326,7 @@ public sealed class LiveHudStateController
         var interactive = !session.Log.IsNonInteractive && !session.Log.IsSubagent;
 
         // 1. Cache bust (model switch / reload without cache)
-        if (interactive && lastTurn is { CacheBust: true } && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
+        if (interactive && lastTurn is { CacheBust: true } && (!copilot || lastTurn.CopilotMetrics?.CacheReadTokens == 0) && nowUtc - lastTurn.TimestampUtc <= FreshEventWindow)
         {
             var bustWeight = capacity.Weight(lastTurn.Tokens, lastTurn.Model);
             target.Add(new LiveHudNotification(
@@ -328,7 +337,7 @@ public sealed class LiveHudStateController
                 SessionTitle: session.Title,
                 AssetFileName: "hud-cache-bust.png",
                 AccentHex: "#A855F7",
-                HeadlineMetric: $"~{QuotaText(capacity.Estimate(bustWeight))}",
+                HeadlineMetric: copilot ? CopilotMetric(lastTurn.CopilotMetrics) : $"~{QuotaText(capacity.Estimate(bustWeight))}",
                 Title: pl ? "Przeładowanie bez cache" : "Cache bust on model switch",
                 Explanation: (pl
                     ? $"Zmiana modelu przeładowała {FormatTokens(lastTurn.Tokens.Fresh)} świeżych tokenów."
@@ -373,7 +382,8 @@ public sealed class LiveHudStateController
         var receiptThreshold = interactive ? _options.HeavyPromptPercent : BackgroundCostQuotaThreshold;
         if (lastReceipt is { Prompt.CompletedUtc: { } completedUtc } &&
             !session.IsRunning && nowUtc - completedUtc <= FreshEventWindow &&
-            WindowPercent(lastReceipt.Cost, weekly) >= receiptThreshold)
+            (copilot ? lastReceipt.PrepaidCredits.Credits >= 5 || Monthly(lastReceipt.CopilotMetrics) >= receiptThreshold
+                     : WindowPercent(lastReceipt.Cost, weekly) >= receiptThreshold))
         {
             var isNewOrExisting = !interactive || !_hasPrimed || baseline is null || baseline.WasRunning ||
                 session.Receipts.Count > baseline.ReceiptCount ||
@@ -430,7 +440,7 @@ public sealed class LiveHudStateController
                 CreatedAtUtc: finishedUtc));
         }
 
-        if (!interactive || !session.CanShowCacheReminder || session.ContextTokens < HeavyContextThreshold ||
+        if (copilot || !interactive || !session.CanShowCacheReminder || session.ContextTokens < HeavyContextThreshold ||
             session.Log.CacheInvalidated || session.Log.LastCacheActivityUtc is not { } lastCacheActivity)
         {
             return;
@@ -534,7 +544,7 @@ public sealed class LiveHudStateController
     }
 
     private static bool IsProviderIncluded(ProviderAvailability providers, AiProvider provider) =>
-        provider == AiProvider.Antigravity ? providers.Antigravity : providers.Codex;
+        SessionPopupState.Includes(providers, provider);
 
     private static string MakeSessionKey(AiProvider provider, string id) => $"{provider}:{id}";
 

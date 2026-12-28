@@ -91,7 +91,7 @@ public partial class LiveHudToastWindow : Window
         RootCard.BorderBrush = CreateFrozenBrush(Color.FromArgb(145, accent.R, accent.G, accent.B));
         AdviceBorder.BorderBrush = CreateFrozenBrush(Color.FromArgb(110, accent.R, accent.G, accent.B));
 
-        ProviderText.Text = notification.Provider == AiProvider.Codex ? "OpenAI Codex" : "Antigravity";
+        ProviderText.Text = SessionPopupText.Provider(notification.Provider);
         SessionTitleText.Text = notification.SessionTitle.ReplaceLineEndings(" ");
         TitleText.Text = notification.Title;
         HeadlineMetricText.Text = notification.HeadlineMetric;

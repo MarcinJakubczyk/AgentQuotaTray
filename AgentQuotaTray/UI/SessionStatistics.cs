@@ -48,6 +48,7 @@ public partial class SessionPopupWindow
 
     private void UpdateStatistics()
     {
+        StatsButton.IsEnabled = _provider != AiProvider.GitHubCopilot && (_providers.Codex || _providers.Antigravity);
         StatsButton.ToolTip = Polish ? "Statystyki zużycia" : "Usage statistics";
         AutomationProperties.SetName(StatsButton, (string)StatsButton.ToolTip);
         _statistics?.Update(_snapshot, _quota, Polish);
@@ -76,7 +77,7 @@ internal sealed class StatisticsView(Pool initial) : StackPanel
     private Dictionary<(Pool, bool), Period[]> periods = [];
     private IReadOnlyList<SessionDelegationMatcher.Delegation> links = [];
     private string L(string polish, string english) => pl ? polish : english;
-    private static string PoolName(Pool p) => p switch { Pool.Codex => "Codex", Pool.Gemini => "Gemini", _ => "Claude / GPT" };
+    private static string PoolName(Pool p) => p switch { Pool.Copilot => "Copilot", Pool.Codex => "Codex", Pool.Gemini => "Gemini", _ => "Claude / GPT" };
     private static string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM HH:mm");
     private static string Value(double n) => n > 0 && n < 0.01 ? "<0.01" : n.ToString("0.##");
     private static string Cost(double n) => "≈" + Value(n) + "%";
@@ -167,7 +168,7 @@ internal sealed class StatisticsView(Pool initial) : StackPanel
             Button(line, PoolName(p), () => Change(p, false), pool == p);
         line = Side(header, Dock.Right);
         Button(line, L("Tydzień", "Week"), () => Change(pool, false), !shortWindow && day == null);
-        if (periods[(pool, true)].Length > 0 || (pool switch { Pool.Codex => quota?.Codex5h, Pool.Gemini => quota?.Gemini5h, _ => quota?.Claude5h }) != null)
+        if (periods[(pool, true)].Length > 0 || (pool switch { Pool.Copilot => null, Pool.Codex => quota?.Codex5h, Pool.Gemini => quota?.Gemini5h, _ => quota?.Claude5h }) != null)
             Button(line, "5 h", () => Change(pool, true), shortWindow);
         var options = periods[(pool, shortWindow)];
         if (options.Length == 0) { Band(100).Children.Add(Label(L("Brak odczytu z datą resetu.", "No reading with a reset date."))); return; }
@@ -358,7 +359,7 @@ internal sealed class StatisticsView(Pool initial) : StackPanel
         var tracks = new List<(Pool Pool, UsageRow Row, bool Short)> { (pool, row, shortWindow) };
         foreach (var other in related.Select(l => l.Source == log ? l.Target : l.Source).Distinct())
         {
-            foreach (var p in Enum.GetValues<Pool>().Where(p => (p == Pool.Codex) == (other.Provider == AiProvider.Codex)))
+            foreach (var p in Enum.GetValues<Pool>().Where(p => p != Pool.Copilot && other.Provider != AiProvider.GitHubCopilot && (p == Pool.Codex) == (other.Provider == AiProvider.Codex)))
             {
                 bool small = shortWindow && periods[(p, true)].Any(x => x.Start < end && x.End > start);
                 var target = data.Rows(p, small, start, end).FirstOrDefault(r => r.Chat.Log == other);

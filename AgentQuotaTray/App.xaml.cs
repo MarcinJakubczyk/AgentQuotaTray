@@ -25,6 +25,9 @@ public partial class App : Application
     private AgyQuotaFetcher? _fetcher;
     private ExchangeRateService? _exchangeRateService;
     private NanoBananaCooldownScanner? _imageCooldownScanner;
+    private readonly GitHubCopilotQuotaFetcher _copilotFetcher = new();
+    private readonly QuotaPollSchedule _copilotPoll = new();
+    private CopilotQuotaStatus? _latestCopilot;
     private readonly CodexQuotaFetcher _codexFetcher = new();
     private ProviderAvailability _providers;
     private QuotaSnapshot? _latestAntigravity;
@@ -137,7 +140,10 @@ public partial class App : Application
                 _sessionTrayManager.UpdateForegroundChat(chat);
             });
             _sessionPopup.Closed += (_, _) => foregroundChat.Dispose();
-            _sessionMonitor = new SessionMonitorService(history: _historyStore, logger: _logger);
+            _sessionMonitor = new SessionMonitorService(
+                [new AntigravityTranscriptReader(), new CodexRolloutReader(),
+                 new GitHubCopilotTelemetrySource(enabled: () => _settings.GitHubCopilotProviderMode != ProviderDetectionMode.Disabled)],
+                history: _historyStore, logger: _logger);
             _hudController = new LiveHudStateController();
             _hudController.UpdateSettings(_settings);
             _hudWindow = new LiveHudToastWindow();
@@ -419,6 +425,7 @@ public partial class App : Application
     private void OnPopupOpening()
     {
         var now = _pollClock.Elapsed;
+        _copilotPoll.RequestOnOpen(now, TimeSpan.FromMinutes(1));
         _codexPoll.RequestOnOpen(now, TimeSpan.FromSeconds(3));
         _imageCooldownPoll.RequestOnOpen(now, TimeSpan.FromSeconds(5));
         _antigravityPoll.RequestOnOpen(now, PopupRefreshCooldown);
@@ -435,7 +442,8 @@ public partial class App : Application
 
     private ProviderAvailability DetectProviders() => new(
         IsProviderActive(_settings.AntigravityProviderMode, AgyQuotaFetcher.IsInstalled),
-        IsProviderActive(_settings.CodexProviderMode, () => _codexFetcher.IsInstalled));
+        IsProviderActive(_settings.CodexProviderMode, () => _codexFetcher.IsInstalled),
+        IsProviderActive(_settings.GitHubCopilotProviderMode, GitHubCopilotQuotaFetcher.IsInstalled));
 
     internal static bool IsProviderActive(ProviderDetectionMode mode, Func<bool> detect) =>
         mode == ProviderDetectionMode.Enabled || (mode == ProviderDetectionMode.AutoDetect && detect());
@@ -453,6 +461,7 @@ public partial class App : Application
         _antigravityPoll.BringForward(now);
         _imageCooldownPoll.BringForward(now);
         _codexPoll.BringForward(now);
+        _copilotPoll.BringForward(now);
         PollQuotas();
     }
 
@@ -486,6 +495,7 @@ public partial class App : Application
         }
 
         // The local Codex cadence also keeps provider auto-detection responsive.
+        var checkCopilot = _copilotPoll.TryStart(now, AntigravityPollInterval);
         var checkCodex = _codexPoll.TryStart(now, CodexPollInterval);
         var checkImageCooldown = _imageCooldownPoll.TryStart(now, ImageCooldownPollInterval);
         var checkAntigravity = _antigravityPoll.TryStart(now, AntigravityPollInterval);
@@ -493,7 +503,7 @@ public partial class App : Application
         {
             _ = RefreshExchangeRateAsync();
         }
-        if (!checkCodex && !checkAntigravity && !checkImageCooldown)
+        if (!checkCopilot && !checkCodex && !checkAntigravity && !checkImageCooldown)
         {
             return;
         }
@@ -513,10 +523,17 @@ public partial class App : Application
                 _imageCooldownPoll.BringForward(now);
             }
 
+            if (!checkCopilot) _copilotPoll.BringForward(now);
             if (!checkCodex)
             {
                 _codexPoll.BringForward(now);
             }
+        }
+
+        if (checkCopilot)
+        {
+            if (providers.GitHubCopilot) _ = RefreshCopilotAsync();
+            else _copilotPoll.Complete();
         }
 
         if (checkCodex)
@@ -557,6 +574,32 @@ public partial class App : Application
         }
 
         UpdateLoading();
+    }
+
+    private async Task RefreshCopilotAsync()
+    {
+        try
+        {
+            var reading = await Task.Run(() => _copilotFetcher.FetchAsync());
+            if (_shuttingDown || !_providers.GitHubCopilot) return;
+            _latestCopilot = reading;
+            UpdateDisplay();
+            if (reading.ToPrimaryBucket() is not null && _historyStore is { } history)
+            {
+                var point = CombineSnapshots(null, null, reading.TimestampUtc) with { Copilot = reading };
+                await Task.Run(() => history.Append(point));
+                await ReloadHistoryAsync();
+            }
+        }
+        catch (Exception)
+        {
+            if (!_shuttingDown) _logger?.Warn("GitHub Copilot quota update failed.");
+        }
+        finally
+        {
+            _copilotPoll.Complete();
+            UpdateLoading();
+        }
     }
 
     private async Task RefreshCodexAsync()
@@ -745,7 +788,7 @@ public partial class App : Application
     {
         if (!_shuttingDown)
         {
-            _popup?.SetLoading(_antigravityPoll.IsRunning || _codexPoll.IsRunning);
+            _popup?.SetLoading(_antigravityPoll.IsRunning || _codexPoll.IsRunning || _copilotPoll.IsRunning);
         }
     }
 
@@ -832,9 +875,12 @@ public partial class App : Application
             timestamp = imageCooldown.CreatedAtUtc;
         }
 
+        var copilot = _providers.GitHubCopilot ? _latestCopilot : null;
+        if (copilot is not null && copilot.TimestampUtc > timestamp) timestamp = copilot.TimestampUtc;
         var snapshot = timestamp == DateTimeOffset.MinValue
             ? null
-            : CombineSnapshots(antigravity, _displayedCodex, timestamp, imageCooldown);
+            : CombineSnapshots(antigravity, _displayedCodex, timestamp, imageCooldown) with
+            { Copilot = copilot, CopilotObservedUtc = copilot?.TimestampUtc };
         if (snapshot is not null && codex?.ObservedQuota != _displayedCodex)
         {
             snapshot = snapshot with { CodexResetEstimated = true };
@@ -958,6 +1004,7 @@ public partial class App : Application
         {
             _configuredPollInterval = AntigravityPollInterval;
             _antigravityPoll.ChangeInterval(_configuredPollInterval);
+            _copilotPoll.ChangeInterval(_configuredPollInterval);
         }
 
         var providers = DetectProviders();
@@ -966,6 +1013,7 @@ public partial class App : Application
         UpdateDisplay();
         if (changed)
         {
+            _ = RefreshSessionsAsync();
             RequestQuotaRefresh();
         }
     }
@@ -1085,6 +1133,7 @@ public partial class App : Application
         }
 
         _singleInstanceMutex?.Dispose();
+        _copilotFetcher.Dispose();
         _exchangeRateService?.Dispose();
         base.OnExit(e);
     }

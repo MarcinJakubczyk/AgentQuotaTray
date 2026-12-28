@@ -25,13 +25,22 @@ public enum ProviderDetectionMode
     Disabled
 }
 
-public readonly record struct ProviderAvailability(bool Antigravity, bool Codex)
+public readonly record struct ProviderAvailability(bool Antigravity, bool Codex, bool GitHubCopilot = false)
 {
+    public int ActiveCount => (Antigravity ? 1 : 0) + (Codex ? 1 : 0) + (GitHubCopilot ? 1 : 0);
+
     public PrimaryQuotaSource GetTrayPreference(PrimaryQuotaSource preference) =>
-        (Antigravity, Codex, preference) switch
+        (Antigravity, Codex, GitHubCopilot, preference) switch
         {
-            (false, true, _) => PrimaryQuotaSource.OpenAiCodex,
-            (true, false, PrimaryQuotaSource.OpenAiCodex) => PrimaryQuotaSource.Auto,
+            (false, true, false, _) => PrimaryQuotaSource.OpenAiCodex,
+            (false, false, true, _) => PrimaryQuotaSource.GitHubCopilot,
+            (true, false, false, PrimaryQuotaSource.OpenAiCodex or PrimaryQuotaSource.GitHubCopilot) => PrimaryQuotaSource.Auto,
+            (false, _, _, PrimaryQuotaSource.AntigravityGemini or PrimaryQuotaSource.AntigravityClaude) =>
+                Codex ? PrimaryQuotaSource.OpenAiCodex : PrimaryQuotaSource.GitHubCopilot,
+            (_, false, _, PrimaryQuotaSource.OpenAiCodex) =>
+                Antigravity ? PrimaryQuotaSource.Auto : PrimaryQuotaSource.GitHubCopilot,
+            (_, _, false, PrimaryQuotaSource.GitHubCopilot) =>
+                Antigravity ? PrimaryQuotaSource.Auto : PrimaryQuotaSource.OpenAiCodex,
             _ => preference
         };
 
@@ -46,6 +55,7 @@ public readonly record struct ProviderAvailability(bool Antigravity, bool Codex)
             {
                 PrimaryQuotaSource.AntigravityGemini => PrimaryQuotaSource.AntigravityGemini,
                 PrimaryQuotaSource.AntigravityClaude => PrimaryQuotaSource.AntigravityClaude,
+                PrimaryQuotaSource.GitHubCopilot when GitHubCopilot => PrimaryQuotaSource.GitHubCopilot,
                 _ when snapshot is { Gemini5h: null, GeminiWeekly: null } &&
                        (snapshot.Claude5h is not null || snapshot.ClaudeWeekly is not null) =>
                     PrimaryQuotaSource.AntigravityClaude,
@@ -55,7 +65,9 @@ public readonly record struct ProviderAvailability(bool Antigravity, bool Codex)
 
         var preference = GetTrayPreference(settings.PrimaryQuotaSource);
         return snapshot?.ResolvePrimarySource(preference) ??
-            (preference == PrimaryQuotaSource.Auto ? PrimaryQuotaSource.AntigravityGemini : preference);
+            (preference == PrimaryQuotaSource.Auto
+                ? (Antigravity ? PrimaryQuotaSource.AntigravityGemini : Codex ? PrimaryQuotaSource.OpenAiCodex : PrimaryQuotaSource.GitHubCopilot)
+                : preference);
     }
 }
 
@@ -64,7 +76,90 @@ public enum PrimaryQuotaSource
     Auto,
     AntigravityGemini,
     AntigravityClaude,
-    OpenAiCodex
+    OpenAiCodex,
+    GitHubCopilot
+}
+
+public enum CopilotQuotaAuthState
+{
+    Unknown = 0,
+    Authorized = 1,
+    Unauthorized = 2,
+    PolicyRestricted = 3,
+    Unavailable = 4
+}
+
+public enum CopilotPlanTier
+{
+    Unknown = 0,
+    Free = 1,
+    Pro = 2,
+    ProPlus = 3,
+    Business = 4,
+    Enterprise = 5
+}
+
+public sealed record CopilotQuotaMetric(
+    string QuotaId,
+    double? Entitlement,
+    double? Remaining,
+    double? PercentRemaining,
+    bool Unlimited,
+    bool HasQuota,
+    bool TokenBasedBilling,
+    double? CreditsUsed,
+    double? OverageCount,
+    bool OveragePermitted);
+
+public sealed record CopilotQuotaStatus(
+    DateTimeOffset TimestampUtc,
+    CopilotQuotaAuthState AuthState,
+    CopilotPlanTier PlanTier,
+    string? RawPlanName,
+    string? OrganizationName,
+    bool TokenBasedBilling,
+    DateTimeOffset ResetUtc,
+    CopilotQuotaMetric? PremiumInteractions,
+    CopilotQuotaMetric? Chat,
+    CopilotQuotaMetric? Completions,
+    string? StatusMessage = null)
+{
+    public QuotaBucket? ToPrimaryBucket()
+    {
+        if (AuthState != CopilotQuotaAuthState.Authorized)
+        {
+            return null;
+        }
+
+        if (PremiumInteractions is { Unlimited: true }) return null;
+        return ToBucket(PremiumInteractions) ?? ToBucket(Chat) ?? ToBucket(Completions);
+    }
+
+    internal QuotaBucket? ToBucket(CopilotQuotaMetric? metric)
+    {
+        if (AuthState != CopilotQuotaAuthState.Authorized || metric is not { HasQuota: true, Unlimited: false }) return null;
+
+        double? fraction = metric.PercentRemaining is double pct && double.IsFinite(pct)
+            ? Math.Clamp(pct / 100.0, 0.0, 1.0)
+            : metric.Entitlement is > 0 && metric.Remaining is >= 0
+                ? Math.Clamp(metric.Remaining.Value / metric.Entitlement.Value, 0.0, 1.0)
+                : null;
+        if (fraction is null)
+        {
+            return null;
+        }
+
+        var rounded = (int)Math.Round(fraction.Value * 100.0, MidpointRounding.AwayFromZero);
+        var limitType = ReferenceEquals(metric, PremiumInteractions) ? "Premium requests" : ReferenceEquals(metric, Chat) ? "Chat" : "Completions";
+        return new QuotaBucket(
+            "GitHub Copilot",
+            limitType,
+            "monthly",
+            fraction.Value,
+            rounded,
+            QuotaSnapshot.StatusFromPercent(rounded),
+            ResetUtc);
+    }
 }
 
 public enum AppLanguage
@@ -163,6 +258,11 @@ public sealed record QuotaBucket(
             return TimeSpan.FromDays(7);
         }
 
+        if (Window.Equals("monthly", StringComparison.OrdinalIgnoreCase))
+        {
+            return HasResetTime ? ResetUtc - ResetUtc.AddMonths(-1) : null;
+        }
+
         return null;
     }
 
@@ -235,9 +335,12 @@ public sealed record QuotaSnapshot(
 {
     public QuotaBucket? Codex5h { get; init; }
     public QuotaBucket? CodexWeekly { get; init; }
+    public CopilotQuotaStatus? Copilot { get; init; }
+    public QuotaBucket? CopilotMonthly => Copilot?.ToPrimaryBucket();
     public ImageQuotaCooldown? ImageCooldown { get; init; }
     internal DateTimeOffset? AntigravityObservedUtc { get; init; }
     internal DateTimeOffset? CodexObservedUtc { get; init; }
+    internal DateTimeOffset? CopilotObservedUtc { get; init; }
     internal bool CodexResetEstimated { get; init; }
 
     public PrimaryQuotaSource ResolvePrimarySource(PrimaryQuotaSource preference)
@@ -257,6 +360,11 @@ public sealed record QuotaSnapshot(
             return PrimaryQuotaSource.OpenAiCodex;
         }
 
+        if (CopilotMonthly is not null)
+        {
+            return PrimaryQuotaSource.GitHubCopilot;
+        }
+
         return Claude5h is not null || ClaudeWeekly is not null
             ? PrimaryQuotaSource.AntigravityClaude
             : PrimaryQuotaSource.AntigravityGemini;
@@ -267,6 +375,7 @@ public sealed record QuotaSnapshot(
         {
             PrimaryQuotaSource.AntigravityClaude => (Claude5h, ClaudeWeekly),
             PrimaryQuotaSource.OpenAiCodex => (Codex5h, CodexWeekly),
+            PrimaryQuotaSource.GitHubCopilot => (null, CopilotMonthly),
             _ => (Gemini5h, GeminiWeekly)
         };
 
@@ -309,12 +418,21 @@ public sealed record HistoryPoint(
     public DateTimeOffset? Claude5hResetUtc { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ClaudeWeeklyResetUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CopilotPremiumPercent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? CopilotResetUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CopilotActiveModels { get; init; }
 
     [JsonIgnore]
     public bool HasAntigravityData => G5.HasValue || Gw.HasValue || C5.HasValue || Cw.HasValue || Cr.HasValue;
 
     [JsonIgnore]
     public bool HasCodexData => Codex5hPercent.HasValue || CodexWeeklyPercent.HasValue;
+
+    [JsonIgnore]
+    public bool HasCopilotData => CopilotPremiumPercent.HasValue;
 }
 
 public sealed record PopupGeometry(int X, int Y, double? Width = null, double? Height = null, string? FullScreenDisplay = null);
@@ -333,6 +451,7 @@ public sealed class AppSettings
     public int PollIntervalMinutes { get; set; } = DefaultPollIntervalMinutes;
     public ProviderDetectionMode AntigravityProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public ProviderDetectionMode CodexProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
+    public ProviderDetectionMode GitHubCopilotProviderMode { get; set; } = ProviderDetectionMode.AutoDetect;
     public PrimaryQuotaSource PrimaryQuotaSource { get; set; } = PrimaryQuotaSource.Auto;
     public TrayIconStyle TrayIconStyle { get; set; } = TrayIconStyle.NumberWithWeeklyBar;
     public bool ShowCodexTrayIcon { get; set; }
@@ -377,6 +496,7 @@ public sealed class AppSettings
     public bool RestoreQuotaPopup { get; set; }
     public bool AntigravityQuotaSectionExpanded { get; set; } = true;
     public bool CodexQuotaSectionExpanded { get; set; } = true;
+    public bool GitHubCopilotQuotaSectionExpanded { get; set; } = true;
     public PopupGeometry? SessionPopupGeometry { get; set; }
     public PopupZoomSettings SessionPopupZoom { get; set; } = new();
     public bool RestoreSessionPopup { get; set; }

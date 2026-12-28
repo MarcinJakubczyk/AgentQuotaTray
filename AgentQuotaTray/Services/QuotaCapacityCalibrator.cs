@@ -8,6 +8,7 @@ public sealed class QuotaCapacityCalibrator
     {
         AiProvider.Antigravity => new(provider, 2_000_000, 10_000_000),
         AiProvider.Codex => new(provider, 1_000_000, 5_000_000),
+        AiProvider.GitHubCopilot => new(provider, 1_500_000, 7_500_000, EstimatedWeightedTokensPerCredit: 10_000),
         _ => throw new ArgumentOutOfRangeException(nameof(provider))
     };
 
@@ -51,7 +52,7 @@ public sealed class QuotaCapacityCalibrator
                 AddHistorySamples(points, providerTurns, fiveHour, weekly, observations);
                 AddCreditSamples(points, providerTurns, creditRates, creditObservations, unattributedSessionCredits, turnCredits);
             }
-            else
+            else if (provider == AiProvider.Codex)
             {
                 var readings = logs.Where(log => log.Provider == provider).SelectMany(log => log.QuotaReadings)
                     .OrderByDescending(quota => quota.TimestampUtc).ToArray();

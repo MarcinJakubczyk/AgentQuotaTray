@@ -130,7 +130,7 @@ internal static class SessionTrayState
     {
         var estimated = session.Log.ContextWindow is not > 0;
         var window = estimated
-            ? session.Log.EstimatedContextWindow ?? (session.Provider == AiProvider.Codex ? 258_400L : 524_288L)
+            ? session.Log.EstimatedContextWindow ?? (session.Provider == AiProvider.Codex ? 258_400L : session.Provider == AiProvider.GitHubCopilot ? 200_000L : 524_288L)
             : session.Log.ContextWindow.GetValueOrDefault();
         var percent = !estimated && session.ContextTokens >= window ? 100
             : (int)Math.Clamp(Math.Round(100d * session.ContextTokens / window), 0, 99);
@@ -189,6 +189,9 @@ internal static class SessionTrayState
             return strings.SessionWaitingForToolResult;
         }
 
+        if (session.Provider == AiProvider.GitHubCopilot && session.Turns.LastOrDefault()?.CopilotMetrics?.CacheReadTokens is null)
+            return $"Cache · {strings.CopilotNoData}";
+
         var status = strings.DescribeCacheState(session.CacheWarmth);
         return session.CacheTtl is { } ttl && ttl > TimeSpan.Zero
             ? $"{status} ({CacheTimer(session)})"
@@ -202,13 +205,17 @@ internal static class SessionTrayState
     }
 
     public static string ContextAndCache(ConversationSession session) =>
+        session.Provider == AiProvider.GitHubCopilot && session.Turns.LastOrDefault()?.CopilotMetrics?.CacheReadTokens is null
+            ? $"{FormatContext(session.ContextTokens)} ctx · Cache —" :
         FormattableString.Invariant($"{FormatContext(session.ContextTokens)} ctx · Cache {GetCachePercent(session)}%");
 
     public static string EstimatedCost(ConversationSession session, StringBundle strings) =>
+        session.Provider == AiProvider.GitHubCopilot ? SessionPopupText.CopilotSummary(session.CopilotMetrics, strings) :
         "~" + strings.FormatSessionFiveHourCost(session.Cost.FiveHourPercent);
 
     private static Color GetActivityColor(ConversationSession session)
     {
+        if (session.Provider == AiProvider.GitHubCopilot) return Color.FromArgb(168, 85, 247);
         if (session.Provider == AiProvider.Codex)
         {
             return Color.FromArgb(105, 239, 197);

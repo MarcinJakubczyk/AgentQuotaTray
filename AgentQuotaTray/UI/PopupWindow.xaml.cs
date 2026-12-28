@@ -30,7 +30,7 @@ public partial class PopupWindow : Window
     private readonly DispatcherTimer _refreshFeedbackTimer;
     private readonly PopupSettingsPane _settingsPane;
     private bool _isLoading;
-    internal bool IsHistoryOpen => GeminiPreview.IsOpen || CodexPreview.IsOpen || CreditsPreview.IsOpen;
+    internal bool IsHistoryOpen => GeminiPreview.IsOpen || CopilotPreview.IsOpen || CodexPreview.IsOpen || CreditsPreview.IsOpen;
     private bool _suppressSettingEvents;
 
     public bool IsPinned { get; private set; }
@@ -57,6 +57,7 @@ public partial class PopupWindow : Window
         InitializeComponent();
         PopupHeaderActions.Attach(this, HeaderActionsToggle, HeaderActions);
         ConnectPreview(GeminiMini, GeminiPreview, AntigravityRangeCombo);
+        ConnectPreview(CopilotMini, CopilotPreview, CopilotRangeCombo);
         ConnectPreview(CodexMini, CodexPreview, CodexRangeCombo);
         ConnectPreview(CreditsMini, CreditsPreview, CreditsRangeCombo);
         _settingsPane = new(this, SettingsColumn, SettingsPanel);
@@ -100,13 +101,13 @@ public partial class PopupWindow : Window
     internal void SetPresentation(bool active, double scale)
     {
         PopupZoom.For(this).SetPresentationScale(active ? scale : null);
-        foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, NanoBananaBarFill, Codex5hBarFill, CodexWeeklyBarFill })
+        foreach (var bar in new[] { Gemini5hBarFill, GeminiWeeklyBarFill, NanoBananaBarFill, Codex5hBarFill, CodexWeeklyBarFill, CopilotPremiumBarFill, CopilotCompletionsBarFill })
         {
             var track = (Grid)bar.Parent;
             track.Height = active ? 12 : 7;
         }
 
-        GeminiLimitCard.Padding = CodexLimitCard.Padding = active ? new Thickness(11, 13, 11, 13) : new Thickness(11, 9, 11, 9);
+        GeminiLimitCard.Padding = CodexLimitCard.Padding = GitHubCopilotLimitCard.Padding = active ? new Thickness(11, 13, 11, 13) : new Thickness(11, 9, 11, 9);
     }
 
     private void ConnectPreview(HistoryMiniature mini, System.Windows.Controls.Primitives.Popup preview, ComboBox range)
@@ -114,7 +115,7 @@ public partial class PopupWindow : Window
         var close = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(240) };
         void Open()
         {
-            foreach (var other in new[] { GeminiPreview, CodexPreview, CreditsPreview })
+            foreach (var other in new[] { GeminiPreview, CopilotPreview, CodexPreview, CreditsPreview })
                 if (other != preview)
                     other.IsOpen = false;
             close.Stop();
@@ -340,6 +341,14 @@ public partial class PopupWindow : Window
             UpdateCreditsChart(credits, rangeHours, language, events, now);
         }
 
+        if (_providers.GitHubCopilot)
+        {
+            var history = _historyPoints.Where(p => p.HasCopilotData).ToArray();
+            CopilotMini.Update(history, cutoff, now, p => p.CopilotPremiumPercent,
+                primaryReset: p => p.CopilotResetUtc);
+            CopilotHistoryChart.SetData(history, rangeHours, false, language, [], now, _settings.PollIntervalMinutes);
+        }
+
         if (_providers.Codex)
         {
             var hasFiveHour = _snapshot?.Codex5h is not null;
@@ -369,6 +378,7 @@ public partial class PopupWindow : Window
         {
             PrimaryQuotaSource.AntigravityGemini or PrimaryQuotaSource.AntigravityClaude => AntigravitySection,
             PrimaryQuotaSource.OpenAiCodex => CodexSection,
+            PrimaryQuotaSource.GitHubCopilot => GitHubCopilotSection,
             _ => null
         };
         if (section?.IsVisible != true || BodyScrollViewer.Content is not Visual content)
@@ -388,23 +398,27 @@ public partial class PopupWindow : Window
         _icons.Configure(_settings.CustomIconFolder);
         _icons.Refresh();
         AntigravityHeaderIcon.Source = AntigravityCardIcon.Source = _icons.Provider(AiProvider.Antigravity);
+        GitHubCopilotHeaderIcon.Source = GitHubCopilotCardIcon.Source = _icons.Provider(AiProvider.GitHubCopilot);
         CodexHeaderIcon.Source = CodexCardIcon.Source = _icons.Provider(AiProvider.Codex);
     }
 
     private void UpdateProviderSections()
     {
-        var both = _providers.Antigravity && _providers.Codex;
+        var multiple = _providers.ActiveCount >= 2;
+        GitHubCopilotSection.Visibility = _providers.GitHubCopilot ? Visibility.Visible : Visibility.Collapsed;
+        GitHubCopilotSection.Margin = multiple ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+        GitHubCopilotHeader.IsChecked = !multiple || _settings.GitHubCopilotQuotaSectionExpanded;
         AntigravitySection.Visibility = _providers.Antigravity ? Visibility.Visible : Visibility.Collapsed;
         CodexSection.Visibility = _providers.Codex ? Visibility.Visible : Visibility.Collapsed;
         UpdateProviderIcons();
-        AntigravityCardIcon.Visibility = CodexCardIcon.Visibility = both ? Visibility.Collapsed : Visibility.Visible;
-        AntigravityHeader.Visibility = CodexHeader.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
-        CodexSection.Margin = both ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+        AntigravityCardIcon.Visibility = CodexCardIcon.Visibility = GitHubCopilotCardIcon.Visibility = multiple ? Visibility.Collapsed : Visibility.Visible;
+        AntigravityHeader.Visibility = CodexHeader.Visibility = GitHubCopilotHeader.Visibility = multiple ? Visibility.Visible : Visibility.Collapsed;
+        CodexSection.Margin = _providers.Antigravity ? new Thickness(0, 10, 0, 0) : new Thickness(0);
         CodexFiveHourRow.Visibility = _snapshot?.Codex5h is null ? Visibility.Collapsed : Visibility.Visible;
         CodexWeeklyRow.Visibility = _snapshot?.CodexWeekly is null ? Visibility.Collapsed : Visibility.Visible;
 
-        AntigravityHeader.IsChecked = !both || _settings.AntigravityQuotaSectionExpanded;
-        CodexHeader.IsChecked = !both || _settings.CodexQuotaSectionExpanded;
+        AntigravityHeader.IsChecked = !multiple || _settings.AntigravityQuotaSectionExpanded;
+        CodexHeader.IsChecked = !multiple || _settings.CodexQuotaSectionExpanded;
     }
 
     private void OnProviderSectionClick(object sender, RoutedEventArgs e)
@@ -412,6 +426,10 @@ public partial class PopupWindow : Window
         if (ReferenceEquals(sender, AntigravityHeader))
         {
             _settings.AntigravityQuotaSectionExpanded = AntigravityHeader.IsChecked == true;
+        }
+        else if (ReferenceEquals(sender, GitHubCopilotHeader))
+        {
+            _settings.GitHubCopilotQuotaSectionExpanded = GitHubCopilotHeader.IsChecked == true;
         }
         else
         {
@@ -531,7 +549,7 @@ public partial class PopupWindow : Window
         var strings = AppStrings.For(_settings.Language);
         var status = GetReadingStatus(_snapshot, source, _settings.PollIntervalMinutes, DateTimeOffset.UtcNow);
         var refreshing = _isLoading || _refreshFeedbackTimer.IsEnabled;
-        var observed = codex ? _snapshot?.CodexObservedUtc : _snapshot?.AntigravityObservedUtc;
+        var observed = source == PrimaryQuotaSource.GitHubCopilot ? _snapshot?.CopilotObservedUtc : codex ? _snapshot?.CodexObservedUtc : _snapshot?.AntigravityObservedUtc;
         var localTime = (observed ?? _snapshot?.TimestampUtc)?.ToLocalTime()
             .ToString("g", CultureInfo.GetCultureInfo(strings.NumberLocale));
         var statusText = status switch
@@ -549,7 +567,7 @@ public partial class PopupWindow : Window
             _ => UnknownBrush
         };
         LastUpdatedText.Text = refreshing ? strings.StatusRefreshing : statusText;
-        var sourceText = codex ? strings.StatusCodexSource : strings.StatusAntigravitySource;
+        var sourceText = source == PrimaryQuotaSource.GitHubCopilot ? strings.StatusCopilotSource : codex ? strings.StatusCodexSource : strings.StatusAntigravitySource;
         var tooltip = refreshing
             ? strings.StatusRefreshing
             : $"{sourceText}\n{statusText}";
@@ -567,7 +585,7 @@ public partial class PopupWindow : Window
         }
 
         var codex = source == PrimaryQuotaSource.OpenAiCodex;
-        if (!codex && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
+        if (!codex && source != PrimaryQuotaSource.GitHubCopilot && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
         {
             return ReadingStatus.Failed;
         }
@@ -578,7 +596,7 @@ public partial class PopupWindow : Window
             return ReadingStatus.Missing;
         }
 
-        var observed = (codex ? snapshot.CodexObservedUtc : snapshot.AntigravityObservedUtc) ?? snapshot.TimestampUtc;
+        var observed = (source == PrimaryQuotaSource.GitHubCopilot ? snapshot.CopilotObservedUtc : codex ? snapshot.CodexObservedUtc : snapshot.AntigravityObservedUtc) ?? snapshot.TimestampUtc;
         var maxAge = codex ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(pollIntervalMinutes) + TimeSpan.FromSeconds(30);
         var resetDue = fiveHour?.IsResetDue(now) == true || weekly?.IsResetDue(now) == true;
         return resetDue || (codex && snapshot.CodexResetEstimated) || now - observed >= maxAge
@@ -596,6 +614,7 @@ public partial class PopupWindow : Window
             SelectComboByTag(PollIntervalCombo, settings.PollIntervalMinutes.ToString(CultureInfo.InvariantCulture));
             SelectHistoryRange(settings.ChartRangeHours);
             SelectComboByTag(AntigravityProviderCombo, settings.AntigravityProviderMode.ToString());
+            SelectComboByTag(GitHubCopilotProviderCombo, settings.GitHubCopilotProviderMode.ToString());
             SelectComboByTag(CodexProviderCombo, settings.CodexProviderMode.ToString());
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
             ShowCodexIconCheck.IsChecked = settings.ShowCodexTrayIcon;
@@ -642,7 +661,7 @@ public partial class PopupWindow : Window
         Poll30Item.Content = s.Poll30Min;
         Poll60Item.Content = s.Poll60Min;
 
-        foreach (var range in new[] { AntigravityRangeCombo, CodexRangeCombo, CreditsRangeCombo })
+        foreach (var range in new[] { AntigravityRangeCombo, CopilotRangeCombo, CodexRangeCombo, CreditsRangeCombo })
         {
             range.ToolTip = s.HistoryRangeLabel;
             ((ComboBoxItem)range.Items[0]).ToolTip = s.HistoryRange6h;
@@ -651,9 +670,12 @@ public partial class PopupWindow : Window
         }
 
         AntigravityProviderLabel.Text = s.AntigravityProviderLabel;
+        GitHubCopilotProviderLabel.Text = s.GitHubCopilotProviderLabel;
+        CopilotHistoryTitleText.Text = s.StatusCopilotSource;
+        ((ComboBoxItem)PrimarySourceCombo.Items[4]).Content = "GitHub Copilot";
         CodexProviderLabel.Text = s.CodexProviderLabel;
         PrimarySourceLabel.Text = s.PrimarySourceLabel;
-        foreach (var mode in new[] { AntigravityProviderCombo, CodexProviderCombo })
+        foreach (var mode in new[] { AntigravityProviderCombo, GitHubCopilotProviderCombo, CodexProviderCombo })
         {
             ((ComboBoxItem)mode.Items[0]).Content = s.ProviderAutoDetect;
             ((ComboBoxItem)mode.Items[1]).Content = s.ProviderEnabled;
@@ -722,6 +744,7 @@ public partial class PopupWindow : Window
     internal void RefreshBucketsDisplay(DateTimeOffset nowUtc)
     {
         var strings = AppStrings.For(_settings.Language);
+        ApplyCopilot(nowUtc, strings);
         ApplyBucket(_snapshot?.Gemini5h, Gemini5hPctText, Gemini5hResetPill, Gemini5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(_snapshot?.GeminiWeekly, GeminiWeeklyPctText, GeminiWeeklyResetPill, GeminiWeeklyBarFill, nowUtc, _settings.Language, strings);
         ApplyImageCooldown(_snapshot?.ImageCooldown, nowUtc, _settings.Language, strings);
@@ -729,6 +752,43 @@ public partial class PopupWindow : Window
             Codex5hResetPill, Codex5hBarFill, nowUtc, _settings.Language, strings);
         ApplyBucket(QuotaBucket.AfterCodexReset(_snapshot?.CodexWeekly, nowUtc), CodexWeeklyPctText,
             CodexWeeklyResetPill, CodexWeeklyBarFill, nowUtc, _settings.Language, strings);
+    }
+
+    private void ApplyCopilot(DateTimeOffset now, StringBundle s)
+    {
+        var status = _snapshot?.Copilot;
+        var authorized = status?.AuthState == CopilotQuotaAuthState.Authorized;
+        var premium = authorized ? status?.PremiumInteractions : null;
+        var fallback = premium is null or { HasQuota: false, Unlimited: false };
+        var first = fallback && authorized ? status?.Chat : premium;
+        var second = fallback && authorized ? status?.Completions : null;
+        CopilotPlanText.Text = s.CopilotPlan(status?.PlanTier ?? CopilotPlanTier.Unknown);
+        CopilotPlanBadge.Visibility = CopilotPlanText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CopilotStatusNotice.Visibility = first is null && second is null ? Visibility.Visible : Visibility.Collapsed;
+        CopilotStatusNotice.Text = s.CopilotNotice(status?.AuthState ?? CopilotQuotaAuthState.Unknown);
+        CopilotPremiumLabel.Text = fallback ? s.CopilotChat : s.CopilotPremium;
+        CopilotCompletionsLabel.Text = s.CopilotCompletions;
+
+        void Row(CopilotQuotaMetric? metric, StackPanel row, TextBlock percent, ResetProgressPill pill,
+            Border fill, TextBlock detail)
+        {
+            row.Visibility = metric is null ? Visibility.Collapsed : Visibility.Visible;
+            if (metric is null || status is null) return;
+            var bucket = status.ToBucket(metric);
+            ApplyBucket(bucket, percent, pill, fill, now, _settings.Language, s);
+            pill.Visibility = bucket?.HasResetTime == true ? Visibility.Visible : Visibility.Collapsed;
+            ((Grid)fill.Parent).Visibility = bucket is null ? Visibility.Collapsed : Visibility.Visible;
+            percent.Text = metric.Unlimited ? "" : bucket is null ? s.CopilotNoData : percent.Text;
+            detail.Text = metric.Unlimited ? s.CopilotUnlimited :
+                $"{s.CopilotRemaining} · {SessionPopupText.CopilotValue(metric.Remaining, true, s, false)} / {SessionPopupText.CopilotValue(metric.Entitlement, true, s, false)}";
+        }
+        Row(first, CopilotPremiumRow, CopilotPremiumPctText, CopilotPremiumResetPill, CopilotPremiumBarFill, CopilotPremiumDetail);
+        Row(second, CopilotCompletionsRow, CopilotCompletionsPctText, CopilotCompletionsResetPill, CopilotCompletionsBarFill, CopilotCompletionsDetail);
+        var billing = new List<string>();
+        if (premium?.CreditsUsed is { } credits) billing.Add($"AI Credits {SessionPopupText.CopilotValue(credits, true, s, false)}");
+        if (premium?.OverageCount is { } overage) billing.Add($"{s.CopilotOverage} {SessionPopupText.CopilotValue(overage, true, s, false)}");
+        CopilotBilling.Text = string.Join(" · ", billing);
+        CopilotBilling.Visibility = billing.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyImageCooldown(
@@ -861,6 +921,7 @@ public partial class PopupWindow : Window
     {
         var tag = hours.ToString(CultureInfo.InvariantCulture);
         SelectComboByTag(AntigravityRangeCombo, tag);
+        SelectComboByTag(CopilotRangeCombo, tag);
         SelectComboByTag(CodexRangeCombo, tag);
         SelectComboByTag(CreditsRangeCombo, tag);
     }
@@ -895,6 +956,10 @@ public partial class PopupWindow : Window
             if (ReferenceEquals(sender, AntigravityProviderCombo))
             {
                 _settings.AntigravityProviderMode = mode;
+            }
+            else if (ReferenceEquals(sender, GitHubCopilotProviderCombo))
+            {
+                _settings.GitHubCopilotProviderMode = mode;
             }
             else
             {

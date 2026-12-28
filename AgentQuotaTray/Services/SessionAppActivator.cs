@@ -19,7 +19,7 @@ internal static class SessionAppActivator
     private const uint AsfwAny = unchecked((uint)-1);
 
     public static void Activate(SessionKey key, string? sessionTitle = null) =>
-        Activate(key, sessionTitle, FindAntigravityWindows, BringWindowToForeground, LaunchUri, SelectAntigravityConversationAsync);
+        Activate(key, sessionTitle, () => FindWindows(key.Provider), BringWindowToForeground, LaunchUri, SelectAntigravityConversationAsync);
 
     internal static void Activate(
         SessionKey key,
@@ -29,12 +29,12 @@ internal static class SessionAppActivator
         Action<string> launchUri,
         Action<AppWindow, string>? selectConversation = null)
     {
-        if (key.Provider == AiProvider.Antigravity &&
+        if (key.Provider is AiProvider.Antigravity or AiProvider.GitHubCopilot &&
             SelectWindow(findAntigravityWindows(), sessionTitle) is { } target &&
             bringToForeground(target))
         {
             var cleaned = SessionLogBuilder.CleanTitle(sessionTitle);
-            if (!string.IsNullOrWhiteSpace(cleaned) && !TitleMatches(target.Title, cleaned))
+            if (key.Provider == AiProvider.Antigravity && !string.IsNullOrWhiteSpace(cleaned) && !TitleMatches(target.Title, cleaned))
                 selectConversation?.Invoke(target, cleaned);
             return;
         }
@@ -63,7 +63,7 @@ internal static class SessionAppActivator
 
     internal static bool TitleMatches(string windowTitle, string sessionTitle)
     {
-        var candidate = windowTitle.Trim();
+        var candidate = StripEditorSuffix(windowTitle);
         if (string.IsNullOrEmpty(candidate))
             return false;
 
@@ -89,10 +89,19 @@ internal static class SessionAppActivator
         return false;
     }
 
-    private static IReadOnlyList<AppWindow> FindAntigravityWindows()
+    internal static string StripEditorSuffix(string title)
+    {
+        title = title.Trim();
+        foreach (var suffix in new[] { " - Visual Studio Code - Insiders", " - Visual Studio Code", " - Microsoft Visual Studio" })
+            if (title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return title[..^suffix.Length].TrimEnd();
+        return title;
+    }
+
+    private static IReadOnlyList<AppWindow> FindWindows(AiProvider provider)
     {
         var pids = new HashSet<uint>();
-        foreach (var process in Process.GetProcessesByName("Antigravity"))
+        string[] names = provider == AiProvider.GitHubCopilot ? ["Code", "Code - Insiders", "devenv", "copilot"] : ["Antigravity"];
+        foreach (var process in names.SelectMany(Process.GetProcessesByName))
         {
             try
             {

@@ -1,6 +1,7 @@
 namespace AgentQuotaTray.Models;
 
-public enum AiProvider { Antigravity, Codex }
+public enum AiProvider { Antigravity, Codex, GitHubCopilot }
+public enum CopilotEnvironment { Unknown = 0, VsCode = 1, VisualStudio = 2, CopilotCli = 3 }
 public enum SessionIconStyle { ContextFireIceRing, ContextNumberWithCacheBar, TokenSparkBars }
 public enum SessionRunState { Idle, Thinking, RunningTools }
 public enum CacheWarmthState { Hot, Cooling, Cold, Warm }
@@ -9,7 +10,22 @@ public enum WasteWindow { Last24Hours, Last7Days, Last21Days }
 public enum WasteCategory { NeedsCompaction, ModelSwitch, ColdCache, ToolLoop, Optimal }
 public enum SessionWeight { Under50k, From50kTo100k, From100kTo250k, Over250k }
 public enum PromptCostTag { HeavyPrompt, HeavyContext, ModelSwitch, ColdCache, ToolLoop, HighCacheHit }
-public enum SessionAdviceKind { CacheHot, CacheCooling, CacheCold, ModelSwitch, ToolLoop, HeavyPrompt, HeavyContext, HighCacheHit }
+public enum SessionAdviceKind { CacheHot, CacheCooling, CacheCold, ModelSwitch, ToolLoop, HeavyPrompt, HeavyContext, HighCacheHit, CopilotEnableOtel }
+
+public sealed record CopilotUsageMetrics(
+    long? InputTokens,
+    long? OutputTokens,
+    long? CacheReadTokens,
+    long? CacheWriteTokens,
+    bool TokensEstimated,
+    double? AiCredits,
+    bool AiCreditsObserved,
+    double? PremiumRequests,
+    bool PremiumRequestsObserved)
+{
+    public bool HasKnownCacheRead => CacheReadTokens.HasValue;
+    public bool HasKnownCacheWrite => CacheWriteTokens.HasValue;
+}
 
 public readonly record struct SessionTokenUsage(long Fresh, long Cache, long Out, long Reasoning = 0)
 {
@@ -81,6 +97,7 @@ public sealed record QuotaCapacityEstimate(
             AiProvider.Codex when model?.Contains("mini", StringComparison.OrdinalIgnoreCase) == true => 0.5,
             AiProvider.Antigravity when family is "flash" or "argon" => 0.5,
             AiProvider.Antigravity when family is "claude-opus" or "hydrogen" => 2,
+            AiProvider.GitHubCopilot => Services.CopilotModelPricing.WeightMultiplier(model),
             _ => 1
         };
         return familyWeight * (tokens.Fresh + 0.1 * tokens.Cache + (provider == AiProvider.Codex ? 1 : 4) * (double)tokens.Out);
@@ -98,7 +115,10 @@ public sealed record SessionTurn(
     string? Effort = null)
 {
     public bool HasThinking { get; init; }
-    public bool CacheBust => ModelChanged && Tokens.Context > 0 && Tokens.Cache == 0;
+    public CopilotUsageMetrics? CopilotMetrics { get; init; }
+    public long CacheWriteTokens => CopilotMetrics?.CacheWriteTokens ?? 0;
+    public bool CacheBust => ModelChanged && Tokens.Context > 0 && Tokens.Cache == 0 &&
+        (CopilotMetrics is null || CopilotMetrics.CacheReadTokens == 0);
 }
 
 public sealed record SessionPrompt(int Index, string Text, DateTimeOffset StartedUtc, DateTimeOffset? CompletedUtc);
@@ -142,6 +162,9 @@ public sealed record SessionTelemetryLog(
     public bool IsArchived { get; init; }
     public string? ParentSessionId { get; init; }
     public IReadOnlyList<SessionDelegationCommand> DelegationCommands { get; init; } = [];
+    public double? CopilotTotalPremiumRequests { get; init; }
+    public CopilotEnvironment CopilotEnvironment { get; init; }
+    public IReadOnlyList<CopilotEnvironment> CopilotEnvironments { get; init; } = [];
 }
 
 public sealed record SessionDelegationCommand(int? PromptIndex, DateTimeOffset TimestampUtc, string Command);
@@ -165,6 +188,7 @@ public sealed record UserPromptReceipt(
     internal double ObservedWeeklyWeight { get; init; }
     internal QuotaWeights? QuotaWeights { get; init; }
     internal PrepaidCreditCost PrepaidCredits { get; init; }
+    public CopilotUsageMetrics? CopilotMetrics { get; init; }
 }
 
 internal readonly record struct TurnCost(double? FiveHour, double? Weekly, double Credits = 0);
@@ -200,6 +224,7 @@ public sealed record ConversationSession(
     public DateTimeOffset LastActivityUtc => Log.LastActivityUtc;
     internal QuotaWeights? QuotaWeights { get; init; }
     internal PrepaidCreditCost PrepaidCredits { get; init; }
+    public CopilotUsageMetrics? CopilotMetrics { get; init; }
 }
 
 public sealed record SessionAdvice(

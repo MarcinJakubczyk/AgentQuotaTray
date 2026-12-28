@@ -154,11 +154,9 @@ public partial class SessionPopupWindow : Window
         {
             _providers = providers;
             _waste = null;
-            if (!HasBothProviders && _provider is not null)
-            {
+            if (_provider is { } selected && (!HasMultipleProviders || !SessionPopupState.Includes(_providers, selected)))
                 _provider = null;
-                RebuildFilters();
-            }
+            RebuildFilters();
         }
 
         if (snapshot is not null)
@@ -181,7 +179,7 @@ public partial class SessionPopupWindow : Window
         UpdateStatistics();
     }
 
-    private bool HasBothProviders => _providers.Antigravity && _providers.Codex;
+    private bool HasMultipleProviders => _providers.ActiveCount >= 2;
 
     private void ApplyLanguage()
     {
@@ -247,9 +245,9 @@ public partial class SessionPopupWindow : Window
     {
         var providers = new (AiProvider? Value, string Label)[]
         {
-            (null, _strings.Analytics.All), (AiProvider.Antigravity, "Antigravity"), (AiProvider.Codex, "Codex")
+            (null, _strings.Analytics.All), (AiProvider.Antigravity, "Antigravity"), (AiProvider.Codex, "Codex"), (AiProvider.GitHubCopilot, "Copilot")
         };
-        SetOptions(ProviderFilters, providers, _provider, provider =>
+        SetOptions(ProviderFilters, providers.Where(p => p.Value is null || SessionPopupState.Includes(_providers, p.Value.Value)).ToArray(), _provider, provider =>
         {
             _provider = provider;
             _waste = null;
@@ -304,7 +302,7 @@ public partial class SessionPopupWindow : Window
         var available = _snapshot.Sessions.Where(session => SessionPopupState.Includes(_providers, session.Provider) &&
             session.LastActivityUtc <= _snapshot.TimestampUtc).ToArray();
         var current = RenderSessionList();
-        ProviderFilters.Visibility = HasBothProviders ? Visibility.Visible : Visibility.Collapsed;
+        ProviderFilters.Visibility = HasMultipleProviders ? Visibility.Visible : Visibility.Collapsed;
 
         if (ShowDiagnostics)
         {
@@ -317,9 +315,9 @@ public partial class SessionPopupWindow : Window
         {
             var usage = SessionPopupState.Usage(_snapshot, _providers, _provider, _period);
             UsageText.Text = string.Join("\n", usage.Select(entry =>
-                (HasBothProviders && _provider is null ? SessionPopupText.Provider(entry.Provider, compact: true) + " · " : "") +
+                (HasMultipleProviders && _provider is null ? SessionPopupText.Provider(entry.Provider, compact: true) + " · " : "") +
                 $"{SessionPopupText.Number(entry.Tokens.Total, _strings)} tok" +
-                (entry.Provider == AiProvider.Codex ? "" : $" {SessionPopupText.Cost(entry.Cost, _strings, Windows(entry.Provider))}")));
+                (entry.Provider != AiProvider.Antigravity ? "" : $" {SessionPopupText.Cost(entry.Cost, _strings, Windows(entry.Provider))}")));
             UsageText.Visibility = usage.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
     }
@@ -352,6 +350,12 @@ public partial class SessionPopupWindow : Window
         PoolCard.Visibility = active is { } p && Windows(p) != QuotaWindows.None ? Visibility.Visible : Visibility.Collapsed;
         if (active is not { } key)
         {
+            return;
+        }
+
+        if (key == AiProvider.GitHubCopilot)
+        {
+            PoolText.Text = $"{_strings.StatusCopilotSource} · {_quota?.CopilotMonthly?.RemainingPercent}%";
             return;
         }
 
@@ -399,7 +403,7 @@ public partial class SessionPopupWindow : Window
             _waste = _wasteCalculator.Calculate(logs, _wastePeriod, now, _snapshot.Capacities);
         }
 
-        WasteChart.Update(_waste, HasBothProviders && _provider is null, _strings, Windows);
+        WasteChart.Update(_waste, HasMultipleProviders && _provider is null, _strings, Windows);
         UpdateWasteReadout(WasteChart.HoveredAdvice);
     }
 
@@ -640,9 +644,26 @@ public partial class SessionPopupWindow : Window
         DockPanel.SetDock(cost, Dock.Right);
         DockPanel.SetDock(status, Dock.Right);
         var badge = new SessionModelBadge { Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        header.Content = new DockPanel { Children = { cost, pill, status, providerIcon, badge, relationIcon, name } };
+        var environment = new TextBlock
+        {
+            FontSize = 10, Foreground = Text, Background = Chip, Padding = new Thickness(4, 1, 4, 1),
+            Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        var layout = new DockPanel { Children = { pill, status, providerIcon, environment, badge, relationIcon, name } };
+        if (key.Provider == AiProvider.GitHubCopilot)
+        {
+            cost.TextWrapping = TextWrapping.Wrap;
+            cost.Margin = new Thickness(20, 2, 0, 0);
+            header.Content = new StackPanel { Children = { layout, cost } };
+        }
+        else
+        {
+            layout.Children.Insert(0, cost);
+            header.Content = layout;
+        }
         var row = new SessionRow(key, container, branch, header, body, status, cacheStatus, activity, cost,
-            context, providerIcon, relationIcon, name, badge);
+            context, providerIcon, relationIcon, name, badge, environment);
         SizeSessionHeader(row);
         header.MouseEnter += (_, _) => UpdateContextLabel(row);
         header.MouseLeave += (_, _) => UpdateContextLabel(row);
@@ -743,7 +764,12 @@ public partial class SessionPopupWindow : Window
 
     private void OnImportIcon(object sender, RoutedEventArgs e)
     {
-        var provider = ImportProvider.SelectedIndex == 0 ? AiProvider.Codex : AiProvider.Antigravity;
+        var provider = ImportProvider.SelectedIndex switch
+        {
+            0 => AiProvider.Codex,
+            2 => AiProvider.GitHubCopilot,
+            _ => AiProvider.Antigravity
+        };
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "EXE (*.exe)|*.exe", Title = ImportIconButton.Content.ToString() };
         if (dialog.ShowDialog(this) != true) return;
         var folder = _settings.CustomIconFolder;
@@ -838,6 +864,14 @@ public partial class SessionPopupWindow : Window
         row.Cost.ToolTip = prepaid.HasUsage
             ? SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings))
             : null;
+        if (session.Provider == AiProvider.GitHubCopilot)
+        {
+            row.EnvironmentBadge.Text = SessionPopupText.CopilotEnvironmentLabel(session.Log.CopilotEnvironment, true);
+            row.EnvironmentBadge.ToolTip = SessionPopupText.CopilotEnvironments(session.Log, _strings);
+            row.EnvironmentBadge.Visibility = session.Log.CopilotEnvironment == CopilotEnvironment.Unknown ? Visibility.Collapsed : Visibility.Visible;
+            row.Cost.Text = SessionPopupText.CopilotSummary(session.CopilotMetrics, _strings, EffectiveUsdPlnRate);
+            row.Cost.ToolTip = SessionPopupText.Tooltip(SessionPopupText.CopilotDetails(session.CopilotMetrics, _strings, EffectiveUsdPlnRate));
+        }
         row.Cost.Visibility = row.Cost.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         row.ContextLabel = SessionTrayState.FormatContext(session.ContextTokens);
         var polish = _strings.NumberLocale == "pl-PL";
@@ -1118,7 +1152,7 @@ public partial class SessionPopupWindow : Window
 
     private sealed record SessionRow(SessionKey Key, StackPanel Container, StackPanel Branch, ToggleButton Header, Border Body,
         Grid Status, TextBlock CacheStatus, Path Activity, TextBlock Cost, TextBlock Context,
-        Image ProviderIcon, Path RelationIcon, TextBlock Name, SessionModelBadge Badge)
+        Image ProviderIcon, Path RelationIcon, TextBlock Name, SessionModelBadge Badge, TextBlock EnvironmentBadge)
     {
         public string ContextLabel { get; set; } = "";
         public string ContextDetails { get; set; } = "";

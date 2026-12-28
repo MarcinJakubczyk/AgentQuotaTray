@@ -10,6 +10,7 @@ namespace AgentQuotaTray.UI;
 
 internal sealed class SessionIconLibrary
 {
+    private static readonly DrawingImage Copilot = Glyph(AiProvider.GitHubCopilot);
     private static readonly DrawingImage Codex = Glyph(AiProvider.Codex);
     private static readonly DrawingImage Antigravity = Glyph(AiProvider.Antigravity);
     private readonly Dictionary<string, (long Stamp, ImageBrush? Image)> _cache = new();
@@ -59,10 +60,10 @@ internal sealed class SessionIconLibrary
         or "astra" or "sol" or "terra" or "luna" or "opus" or "sonnet" or "haiku" or "flash" or "pro"
         ? Get(family) : null;
 
-    internal static string ProviderName(AiProvider provider) => provider == AiProvider.Codex ? "codex" : "antigravity";
+    internal static string ProviderName(AiProvider provider) => provider == AiProvider.GitHubCopilot ? "copilot" : provider == AiProvider.Codex ? "codex" : "antigravity";
 
     internal ImageSource Provider(AiProvider provider) => Get(ProviderName(provider))?.ImageSource
-        ?? (provider == AiProvider.Codex ? Codex : Antigravity);
+        ?? (provider == AiProvider.GitHubCopilot ? Copilot : provider == AiProvider.Codex ? Codex : Antigravity);
 
     private static DrawingImage Glyph(AiProvider provider)
     {
@@ -75,7 +76,16 @@ internal sealed class SessionIconLibrary
                 dc.DrawGeometry(new LinearGradientBrush(Rgb(start), Rgb(end), 90), null, Geometry.Parse(path));
             }
 
-            if (provider == AiProvider.Antigravity)
+            if (provider == AiProvider.GitHubCopilot)
+            {
+                dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 32, 32));
+                Ribbon("M4,13 Q4,3 16,3 Q28,3 28,13 L31,16 V22 L25,27 Q16,32 7,27 L1,22 V16 Z", 0xE9D5FF, 0xA855F7);
+                dc.DrawGeometry(Brushes.MidnightBlue, null, Geometry.Parse(
+                    "M6,10 Q7,5 14,7 L15,12 Q5,18 6,10 Z M26,10 Q25,5 18,7 L17,12 Q27,18 26,10 Z M7,18 Q16,14 25,18 V25 Q16,30 7,25 Z"));
+                foreach (var x in new[] { 11, 19 })
+                    dc.DrawRoundedRectangle(Brushes.White, null, new Rect(x, 19, 2, 5), 1, 1);
+            }
+            else if (provider == AiProvider.Antigravity)
             {
                 dc.DrawRoundedRectangle(Brushes.White, null, new Rect(0, 0, 32, 32), 7, 7);
                 Ribbon("M 13,8 Q 16,1 19,8 L 28,26 Q 22,27 20,23 L 13,8 Z", 0xFF9348, 0xD12E86);

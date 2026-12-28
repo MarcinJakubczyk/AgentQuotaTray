@@ -9,6 +9,7 @@ internal readonly record struct SessionKey(AiProvider Provider, string Id)
     {
         AiProvider.Codex when Guid.TryParse(Id, out var id) => $"codex://threads/{id:D}",
         AiProvider.Codex => "codex://launch",
+        AiProvider.GitHubCopilot => "vscode://",
         _ => "antigravity://focus"
     };
 
@@ -73,6 +74,7 @@ internal static class SessionPopupState
     {
         AiProvider.Antigravity => providers.Antigravity,
         AiProvider.Codex => providers.Codex,
+        AiProvider.GitHubCopilot => providers.GitHubCopilot,
         _ => false
     };
 
@@ -81,6 +83,7 @@ internal static class SessionPopupState
         if (foreground is not { } chat || SessionLogBuilder.CleanTitle(chat.Title) is not { } title)
             return null;
 
+        if (chat.Provider == AiProvider.GitHubCopilot) title = SessionAppActivator.StripEditorSuffix(title);
         var matches = snapshot.Sessions
             .Where(session => session.Provider == chat.Provider && !session.Log.IsArchived &&
                 !session.Log.IsSubagent && !session.Log.IsNonInteractive &&
@@ -225,7 +228,7 @@ internal static class SessionPopupState
                 weighted += capacity.Weight(turn.Tokens, turn.Model);
             }
 
-            return new WindowUsage(provider, tokens, capacity.Estimate(weighted));
+            return new WindowUsage(provider, tokens, provider == AiProvider.GitHubCopilot ? default : capacity.Estimate(weighted));
         }).ToArray();
     }
 

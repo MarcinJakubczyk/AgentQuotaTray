@@ -176,7 +176,8 @@ internal sealed class SessionTrayManager : IDisposable
 
     private ProviderAvailability ActiveProviders => _providers ?? new(
         _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Antigravity) == true,
-        _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Codex) == true);
+        _snapshot?.Sessions.Any(session => session.Provider == AiProvider.Codex) == true,
+        _snapshot?.Sessions.Any(session => session.Provider == AiProvider.GitHubCopilot) == true);
 
     private void RequestRefresh() => RefreshRequested?.Invoke();
 

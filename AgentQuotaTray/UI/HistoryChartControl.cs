@@ -58,10 +58,11 @@ public sealed class HistoryChartControl : FrameworkElement
     private readonly record struct SegmentStyle(bool IsDrop, Color PrimaryColor, Color? SecondaryColor);
     internal sealed record OpeningSegment(DateTimeOffset ReadUtc, int Value, HistoryPoint? FirstInRange, int? FirstValue);
 
+    public bool IsCopilotChart { get; set; }
     public bool IsCodexChart { get; set; }
 
-    private int? FiveHour(HistoryPoint point) => IsCodexChart ? point.Codex5hPercent : point.G5;
-    private int? Weekly(HistoryPoint point) => IsCodexChart ? point.CodexWeeklyPercent : point.Gw;
+    private int? FiveHour(HistoryPoint point) => IsCopilotChart ? point.CopilotPremiumPercent : IsCodexChart ? point.Codex5hPercent : point.G5;
+    private int? Weekly(HistoryPoint point) => IsCopilotChart ? null : IsCodexChart ? point.CodexWeeklyPercent : point.Gw;
 
     public bool ShowModelBreakdownOnChart { get; private set; }
     public event Action<bool>? ModelBreakdownToggled;
@@ -789,7 +790,7 @@ public sealed class HistoryChartControl : FrameworkElement
                 deltaStr = FormatDelta(fiveHour.Value, prevG5);
             }
 
-            headerParts.Add($"5h: {fiveHour}%{deltaStr}");
+            headerParts.Add(IsCopilotChart ? $"Copilot: {fiveHour}%{deltaStr}" : $"5h: {fiveHour}%{deltaStr}");
         }
 
         if (weekly.HasValue)

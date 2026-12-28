@@ -80,6 +80,7 @@ internal sealed class ForegroundChatTracker : IDisposable
             return process.ProcessName.ToUpperInvariant() switch
             {
                 "CHATGPT" or "CODEX" => AiProvider.Codex,
+                "CODE" or "CODE - INSIDERS" or "DEVENV" or "COPILOT" => AiProvider.GitHubCopilot,
                 "ANTIGRAVITY" => AiProvider.Antigravity,
                 _ => null
             };
@@ -95,8 +96,10 @@ internal sealed class ForegroundChatTracker : IDisposable
         try
         {
             var caption = new StringBuilder(512);
-            if (provider == AiProvider.Antigravity)
+            if (provider != AiProvider.Codex)
                 GetWindowText(window, caption, caption.Capacity);
+
+            if (provider == AiProvider.GitHubCopilot) return SessionAppActivator.StripEditorSuffix(caption.ToString());
 
             var root = AutomationElement.FromHandle(window);
             var documents = root.FindAll(TreeScope.Descendants, new AndCondition(

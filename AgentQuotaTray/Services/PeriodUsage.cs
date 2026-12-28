@@ -2,7 +2,7 @@ using AgentQuotaTray.Models;
 
 namespace AgentQuotaTray.Services;
 
-internal enum Pool { Codex, Gemini, Claude }
+internal enum Pool { Codex, Gemini, Claude, Copilot }
 internal record Reading(DateTimeOffset Time, DateTimeOffset Reset, double Left);
 internal record Period(DateTimeOffset Start, DateTimeOffset End, Reading[] Samples);
 internal record Charge(ConversationSession Chat, Pool Pool, DateTimeOffset Time, double Weekly, double Short, double Weight);
@@ -65,7 +65,7 @@ internal sealed class PeriodUsage
         }
     }
 
-    internal static Pool Group(AiProvider provider, string? model) => provider == AiProvider.Codex ? Pool.Codex :
+    internal static Pool Group(AiProvider provider, string? model) => provider == AiProvider.GitHubCopilot ? Pool.Copilot : provider == AiProvider.Codex ? Pool.Codex :
         QuotaCapacityCalibrator.IsClaude(model)
             ? Pool.Claude : Pool.Gemini;
 
@@ -92,6 +92,7 @@ internal sealed class PeriodUsage
 
     public Period[] Periods(Pool pool, bool shortWindow)
     {
+        if (pool == Pool.Copilot) return []; // Monthly requests are outside the 5h / weekly dashboard.
         var length = shortWindow ? TimeSpan.FromHours(5) : TimeSpan.FromDays(7);
         var readings = new List<Reading>();
         void Add(DateTimeOffset time, DateTimeOffset? reset, double? left)

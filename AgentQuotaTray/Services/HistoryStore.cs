@@ -13,7 +13,8 @@ public sealed class HistoryStore
         point => point.Gw,
         point => point.C5,
         point => point.Codex5hPercent,
-        point => point.CodexWeeklyPercent
+        point => point.CodexWeeklyPercent,
+        point => point.CopilotPremiumPercent
     ];
 
     private readonly object _gate = new();
@@ -56,6 +57,8 @@ public sealed class HistoryStore
             snapshot.CodexWeekly?.RemainingPercent,
             string.IsNullOrWhiteSpace(codexActiveModelsSummary) ? null : codexActiveModelsSummary)
         {
+            CopilotPremiumPercent = snapshot.CopilotMonthly?.RemainingPercent,
+            CopilotResetUtc = Reset(snapshot.CopilotMonthly),
             Codex5hResetUtc = Reset(snapshot.Codex5h),
             CodexWeeklyResetUtc = Reset(snapshot.CodexWeekly),
             Gemini5hResetUtc = Reset(snapshot.Gemini5h),
@@ -64,7 +67,7 @@ public sealed class HistoryStore
             ClaudeWeeklyResetUtc = Reset(snapshot.ClaudeWeekly)
         };
 
-        if (!point.HasAntigravityData && !point.HasCodexData)
+        if (!point.HasAntigravityData && !point.HasCodexData && !point.HasCopilotData)
         {
             return;
         }

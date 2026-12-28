@@ -106,7 +106,12 @@ public sealed class WasteBreakdownCalculator
 
     private static string ModelLabel(AiProvider provider, SessionTurn turn)
     {
-        var model = provider == AiProvider.Codex ? turn.Model ?? "Unknown" : ModelNameFormatter.Parse(turn.Model).DisplayName;
+        var model = provider switch
+        {
+            AiProvider.Codex => turn.Model ?? "Unknown",
+            AiProvider.GitHubCopilot => CopilotModelPricing.NormalizeModelId(turn.Model) is { Length: > 0 } id ? id : "Unknown",
+            _ => ModelNameFormatter.Parse(turn.Model).DisplayName
+        };
         return string.IsNullOrWhiteSpace(turn.Effort) || model.Contains(turn.Effort, StringComparison.OrdinalIgnoreCase)
             ? model : $"{model} ({turn.Effort})";
     }

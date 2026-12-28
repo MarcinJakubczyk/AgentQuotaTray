@@ -7,16 +7,67 @@ using AgentQuotaTray.Services;
 namespace AgentQuotaTray.UI;
 
 [Flags]
-internal enum QuotaWindows { None = 0, FiveHour = 1, Weekly = 2, Both = FiveHour | Weekly }
+internal enum QuotaWindows { None = 0, FiveHour = 1, Weekly = 2, Monthly = 4, Both = FiveHour | Weekly }
 
 internal static class SessionPopupText
 {
-    public static string Provider(AiProvider provider, bool compact = false) => provider == AiProvider.Antigravity
-        ? "Antigravity" : compact ? "Codex" : "OpenAI Codex";
+    public static string Provider(AiProvider provider, bool compact = false) =>
+        provider == AiProvider.GitHubCopilot ? compact ? "Copilot" : "GitHub Copilot" :
+        provider == AiProvider.Antigravity ? "Antigravity" : compact ? "Codex" : "OpenAI Codex";
 
     public static string Model(AiProvider provider, string? model, StringBundle strings) =>
+        provider == AiProvider.GitHubCopilot ? CopilotModelPricing.NormalizeModelId(model) is { Length: > 0 } id ? id : strings.CopilotNoData :
         string.IsNullOrWhiteSpace(model) ? strings.Analytics.UnknownModel :
         provider == AiProvider.Antigravity ? ModelNameFormatter.Parse(model).DisplayName : model;
+
+    public static string CopilotEnvironmentLabel(CopilotEnvironment env, bool compact = false) => env switch
+    {
+        CopilotEnvironment.VsCode => "VS Code",
+        CopilotEnvironment.VisualStudio => compact ? "VS" : "Visual Studio",
+        CopilotEnvironment.CopilotCli => compact ? "CLI" : "Copilot CLI",
+        _ => "—"
+    };
+
+    public static string CopilotEnvironments(SessionTelemetryLog log, StringBundle strings) =>
+        log.CopilotEnvironments.Count > 0 ? string.Join(", ", log.CopilotEnvironments.Select(e => CopilotEnvironmentLabel(e))) :
+        log.CopilotEnvironment == CopilotEnvironment.Unknown ? strings.CopilotNoData : CopilotEnvironmentLabel(log.CopilotEnvironment);
+
+    public static string CopilotValue(double? value, bool observed, StringBundle strings, bool evidence = true)
+    {
+        if (value is not { } amount) return strings.CopilotNoData;
+        var number = amount is > 0 and < 0.0001 ? "<" + 0.0001.ToString("0.####", Culture(strings)) : amount.ToString("0.####", Culture(strings));
+        var label = observed ? strings.CopilotActual : strings.CopilotEstimate;
+        return (observed ? "" : "~") + number + (evidence ? $" ({label})" : "");
+    }
+
+    public static string CopilotCost(CopilotUsageMetrics? metrics, StringBundle strings, double? rate = null, bool compact = false)
+    {
+        if (metrics?.AiCredits is not { } credits) return strings.CopilotNoData;
+        var prefix = metrics.AiCreditsObserved ? "" : "~";
+        var value = CopilotValue(credits, metrics.AiCreditsObserved, strings, !compact);
+        var label = compact ? $"{value} AI Credits" : $"AI Credits {value}";
+        return $"{label} · {PrepaidMoney(credits, strings, prefix, rate)}";
+    }
+
+    public static string CopilotSummary(CopilotUsageMetrics? metrics, StringBundle strings, double? rate = null)
+    {
+        var requests = metrics?.PremiumRequests is null ? "" :
+            $"{strings.CopilotPremium} {CopilotValue(metrics.PremiumRequests, metrics.PremiumRequestsObserved, strings, false)}";
+        if (metrics?.AiCredits is null && requests.Length > 0) return requests;
+        return CopilotCost(metrics, strings, rate, true) + (requests.Length > 0 ? $" · {requests}" : "");
+    }
+
+    public static string CopilotDetails(CopilotUsageMetrics? m, StringBundle s, double? rate)
+    {
+        var pl = s.NumberLocale == "pl-PL";
+        string Tokens(long? count) => CopilotValue(count, m?.TokensEstimated != true, s);
+        var fresh = m?.InputTokens is long input && m.CacheReadTokens is long cached ? Math.Max(0, input - cached) : (long?)null;
+        var credits = m?.AiCredits is null ? $"AI Credits {s.CopilotNoData}" : CopilotCost(m, s, rate);
+        return $"{s.CopilotInput} {Tokens(m?.InputTokens)} · {s.Analytics.Fresh} {Tokens(fresh)}\n" +
+            $"{(pl ? "Odczyt cache" : "Cache read")} {Tokens(m?.CacheReadTokens)} · {(pl ? "Zapis cache" : "Cache write")} {Tokens(m?.CacheWriteTokens)}\n" +
+            $"{s.Analytics.Output} {Tokens(m?.OutputTokens)}\n{credits}\n" +
+            $"{s.CopilotPremium} {CopilotValue(m?.PremiumRequests, m?.PremiumRequestsObserved == true, s)}";
+    }
 
     public static string Number(long amount, StringBundle strings) => amount.ToString("N0", Culture(strings));
 
@@ -45,6 +96,7 @@ internal static class SessionPopupText
 
     public static QuotaWindows Windows(QuotaSnapshot? snapshot, AiProvider provider)
     {
+        if (provider == AiProvider.GitHubCopilot) return snapshot?.CopilotMonthly is null ? QuotaWindows.None : QuotaWindows.Monthly;
         var (fiveHour, weekly) = snapshot?.GetBuckets(provider == AiProvider.Codex
             ? PrimaryQuotaSource.OpenAiCodex : PrimaryQuotaSource.AntigravityGemini) ?? default;
         return (fiveHour is null ? QuotaWindows.None : QuotaWindows.FiveHour) |
