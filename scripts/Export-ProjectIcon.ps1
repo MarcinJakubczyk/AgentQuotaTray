@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$sourcePath = Join-Path $repoRoot 'AntigravityQuotaTray/Assets/app.ico'
+$sourcePath = Join-Path $repoRoot 'AgentQuotaTray/Assets/app.ico'
 $outputDirectory = Join-Path $repoRoot 'assets'
 $outputPath = Join-Path $outputDirectory 'project-icon.png'
 

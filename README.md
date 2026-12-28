@@ -1,9 +1,9 @@
-# AntigravityQuotaTray 2.0
+# AgentQuotaTray 2.0
 
 Monitor **Antigravity and OpenAI Codex** quotas, prepaid credits, and active chats from the Windows system tray. The Session Monitor shows context usage and cache lifetime. Optional Fire & Ice notifications highlight long-running requests and estimated costs.
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="AntigravityQuotaTray multi-provider popup preview" width="420" />
+  <img src="docs/screenshot.png" alt="AgentQuotaTray multi-provider popup preview" width="420" />
   <img src="docs/session-popup.png" alt="Session Monitor analytics popup preview" width="420" />
 </p>
 
@@ -33,7 +33,7 @@ Open **Session Monitor**, expand the **⋮** menu, and select the bar chart. **E
 - **≈** denotes estimated shares of the entire pool. **Δ** is the provider reading minus the chat estimate. **Top 3** is the share of attributed usage. Estimates can diverge substantially from readings. The daily bars use the weekly denominator. Prepaid credits are excluded.
 - Prompt costs are apportioned across timestamped events using weighted tokens. Antigravity uses a pool-specific rate when at least three matched drops totaling 5% are available in that period. Events without an Antigravity model are omitted. Work time merges overlapping prompt intervals and clips them to the selected range. Missing durations show a dash.
 - The timeline compares whole chats within the selected time range. Yellow markers indicate handoffs. Independent pools are never added together. Only available local logs and quota history can be reconstructed.
-- A delegation wrapper can atomically write one UTF-8 JSON file per invocation under `%LOCALAPPDATA%\AntigravityQuotaTray\links` with `Source` (Antigravity conversation ID), `Target` (Codex thread ID), `Invocation` (unique GUID) and `Time` (UTC ISO 8601). No prompt text is required. The optional local `invoke_codex.ps1` integration accepts `-SourceConversationId`. Legacy commands can match by explicit target ID or a unique initial prompt within two minutes. Prompt matches are marked probable.
+- A delegation wrapper can atomically write one UTF-8 JSON file per invocation under `%LOCALAPPDATA%\AgentQuotaTray\links` with `Source` (Antigravity conversation ID), `Target` (Codex thread ID), `Invocation` (unique GUID) and `Time` (UTC ISO 8601). No prompt text is required. The optional local `invoke_codex.ps1` integration accepts `-SourceConversationId`. Legacy commands can match by explicit target ID or a unique initial prompt within two minutes. Prompt matches are marked probable.
 
 
 ## Features
@@ -134,7 +134,7 @@ Full screen shifts the content by a few pixels once per minute. After five minut
 
 ### Custom icons
 
-In Session Monitor settings, choose **Custom icon folder**. The path is saved locally in `%LocalAppData%\AntigravityQuotaTray\settings.json`. The selected folder takes priority. With no folder selected, the app checks `ModelOverrides` beside the EXE. Reset the folder to return to this location. Missing or unreadable PNGs fall back directly to the built-in symbol. Changes are picked up while the windows are visible. Hover over a session icon to check its source.
+In Session Monitor settings, choose **Custom icon folder**. The path is saved locally in `%LocalAppData%\AgentQuotaTray\settings.json`. The selected folder takes priority. With no folder selected, the app checks `ModelOverrides` beside the EXE. Reset the folder to return to this location. Missing or unreadable PNGs fall back directly to the built-in symbol. Changes are picked up while the windows are visible. Hover over a session icon to check its source.
 
 - Providers — `codex.png`, `antigravity.png`.
 - Models — `hydrogen.png`, `carbon.png`, `neon.png`, `argon.png`, `astra.png`, `sol.png`, `terra.png`, `luna.png`, `opus.png`, `sonnet.png`, `haiku.png`, `flash.png`, `pro.png`. Square PNGs work best. Models without built-in artwork use initials.
@@ -151,19 +151,19 @@ Choose the provider and **Import icon from EXE**, then select the executable and
 
 ```powershell
 # Run unit tests
-dotnet test AntigravityQuotaTray.sln --verbosity minimal
+dotnet test AgentQuotaTray.sln --verbosity minimal
 
 # Publish single-file Release executable to publish\
-dotnet publish AntigravityQuotaTray\AntigravityQuotaTray.csproj -c Release -r win-x64 -o publish --verbosity minimal
+dotnet publish AgentQuotaTray\AgentQuotaTray.csproj -c Release -r win-x64 -o publish --verbosity minimal
 ```
 
-The compiled executable is written to `publish\AntigravityQuotaTray.exe`.
+The compiled executable is written to `publish\AgentQuotaTray.exe`.
 
-> **Note after moving the executable:** launch `publish\AntigravityQuotaTray.exe` from its new location. On startup, the app automatically updates the Windows autostart registry entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AntigravityQuotaTray`) to point to the current `.exe` path.
+> **Note after moving the executable:** launch `publish\AgentQuotaTray.exe` from its new location. On startup, the app automatically updates the Windows autostart registry entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AgentQuotaTray`) to point to the current `.exe` path.
 
 ### Project icon
 
-After updating `AntigravityQuotaTray/Assets/app.ico`, run the exporter from the repository root and commit `assets/project-icon.png` alongside the ICO. The exporter uses the largest frame in the Windows icon and preserves transparency.
+After updating `AgentQuotaTray/Assets/app.ico`, run the exporter from the repository root and commit `assets/project-icon.png` alongside the ICO. The exporter uses the largest frame in the Windows icon and preserves transparency.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Export-ProjectIcon.ps1
@@ -172,10 +172,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Export-ProjectIcon.p
 ## Project Structure
 
 ```text
-AntigravityQuotaTray/
-├── AntigravityQuotaTray.sln
-├── AntigravityQuotaTray/
-│   ├── AntigravityQuotaTray.csproj
+AgentQuotaTray/
+├── AgentQuotaTray.sln
+├── AgentQuotaTray/
+│   ├── AgentQuotaTray.csproj
 │   ├── Assets/
 │   │   ├── app.ico                     # Multi-resolution application icon
 │   │   └── Hud/                        # 6 dark-glass 3D PNG assets embedded as WPF Resources
@@ -211,7 +211,7 @@ AntigravityQuotaTray/
 │       ├── LiveHudToastWindow.xaml/.cs # Floating 3D Fire & Ice HUD toast window
 │       ├── HistoryChartControl.cs      # Vector quota usage history chart
 │       └── CreditsChartControl.cs      # Prepaid credits burn-down chart
-├── AntigravityQuotaTray.Tests/         # xUnit test suite (100+ tests)
+├── AgentQuotaTray.Tests/         # xUnit test suite (100+ tests)
 └── publish/                            # Git-ignored single-file publish output
 ```
 
@@ -219,7 +219,9 @@ AntigravityQuotaTray/
 
 The tray app reads the provider data on the local machine and stores its own settings, history, and diagnostics in the current Windows user's profile. Antigravity quota queries use the provider's CLI. Codex quota reads use local logs.
 
-- **Configuration**: `%LocalAppData%\AntigravityQuotaTray\settings.json`
-- **Reading history**: `%LocalAppData%\AntigravityQuotaTray\history.jsonl` (30-day retention)
-- **Diagnostic logs**: `%LocalAppData%\AntigravityQuotaTray\app.log` (2 MB rotation)
-- **Windows autostart**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `AntigravityQuotaTray`
+- **Configuration**: `%LocalAppData%\AgentQuotaTray\settings.json`
+- **Reading history**: `%LocalAppData%\AgentQuotaTray\history.jsonl` (30-day retention)
+- **Diagnostic logs**: `%LocalAppData%\AgentQuotaTray\app.log` (2 MB rotation)
+- **Windows autostart**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `AgentQuotaTray`
+
+On first launch after upgrading from `AntigravityQuotaTray`, the app automatically migrates `settings.json`, `history.jsonl`, and `links\*.json` from `%LocalAppData%\AntigravityQuotaTray` to `%LocalAppData%\AgentQuotaTray` without deleting legacy files, and cleans up the legacy `AntigravityQuotaTray` autostart registry value. To also rename an existing local repository folder, Git remote, Codex config pointers, and Windows shortcuts, run `scripts/rename-local-repo.ps1`.

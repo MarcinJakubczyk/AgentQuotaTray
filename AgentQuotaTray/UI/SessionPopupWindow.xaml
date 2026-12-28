@@ -1,0 +1,169 @@
+<Window x:Class="AgentQuotaTray.UI.SessionPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:AgentQuotaTray.UI"
+        Width="436" MinWidth="320" MinHeight="88" SizeToContent="Height" WindowStyle="None" AllowsTransparency="True"
+        Background="#01000000" Foreground="#F4F4F5" Topmost="True"
+        ShowInTaskbar="False" ResizeMode="NoResize" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary Source="PopupChrome.xaml" />
+    </Window.Resources>
+    <Border Style="{StaticResource PopupFrameStyle}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SessionColumn" Width="*" />
+                <ColumnDefinition x:Name="SettingsColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,0,10">
+                <ToggleButton x:Name="HeaderActionsToggle" DockPanel.Dock="Right"
+                              Style="{StaticResource HeaderActionsToggleStyle}" />
+                <StackPanel x:Name="HeaderActions" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,3,0"
+                            Visibility="{Binding IsChecked, ElementName=HeaderActionsToggle, Converter={StaticResource BooleanToVisibility}}">
+                    <Button x:Name="StatsButton" Margin="0,0,5,0" Style="{StaticResource IconButtonStyle}" Click="ToggleStatistics">
+                        <Path Fill="#BAD0FF" Data="M0,8 h3 v6 h-3z M5,0 h3 v14 h-3z M10,4 h3 v10 h-3z"/>
+                    </Button>
+                    <Button x:Name="SettingsButton" Content="⚙" Margin="0,0,5,0"
+                            Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick" />
+                    <Button x:Name="FiltersButton" Content="&#xE71C;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0"
+                            Style="{StaticResource IconButtonStyle}" Click="OnFiltersClick" />
+                    <Button x:Name="DetailsButton" Content="ⓘ" Margin="0,0,5,0"
+                            Style="{StaticResource IconButtonStyle}" Click="OnDetailsClick" />
+                    <Button x:Name="RefreshButton" Content="↻" Margin="0,0,5,0"
+                            Style="{StaticResource IconButtonStyle}" Click="OnRefreshClick" />
+                    <Button x:Name="PinButton" Content="📌" Style="{StaticResource IconButtonStyle}" Click="OnPinClick" />
+                </StackPanel>
+                <DockPanel x:Name="DragHeader" Background="Transparent" MouseLeftButtonDown="OnHeaderMouseDown">
+                    <Ellipse x:Name="StatusDot" Width="8" Height="8" Margin="0,6,8,0" VerticalAlignment="Top" />
+                    <StackPanel>
+                        <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="StatusText" FontSize="11" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </DockPanel>
+            <ScrollViewer x:Name="BodyScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="0,0,3,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="Diagnostics" Visibility="Collapsed">
+                    <Border Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
+                        <StackPanel x:Name="CacheGuide" />
+                    </Border>
+                    <Border x:Name="PoolCard" Background="#18181B" CornerRadius="6" Padding="9,7" Margin="0,0,0,8">
+                        <StackPanel>
+                            <TextBlock x:Name="PoolTitle" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock x:Name="PoolText" Foreground="#A1A1AA" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <ToggleButton x:Name="WasteToggle" Style="{StaticResource ProviderHeaderStyle}" IsChecked="True"
+                                  Click="OnWasteToggle" />
+                    <Border x:Name="WasteCard" Background="#18181B" CornerRadius="6" Padding="8" Margin="0,0,0,8"
+                            Visibility="{Binding IsChecked, ElementName=WasteToggle, Converter={StaticResource BooleanToVisibility}}">
+                        <StackPanel>
+                            <StackPanel x:Name="WasteFilters" Orientation="Horizontal" Margin="0,0,0,6" />
+                            <ui:WasteBreakdownChartControl x:Name="WasteChart" />
+                            <TextBlock x:Name="WasteReadout" FontSize="10.5" Foreground="#A1A1AA" TextWrapping="Wrap" MinHeight="28" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                        <TextBlock x:Name="UsageText" FontSize="11" TextWrapping="Wrap" Foreground="#A1A1AA" Margin="0,0,0,6" />
+                    </StackPanel>
+                    <StackPanel x:Name="Filters" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,5">
+                        <WrapPanel x:Name="ProviderFilters" Margin="0,2,0,5" />
+                        <WrapPanel x:Name="PeriodFilters" Margin="0,2,0,4" />
+                    </StackPanel>
+                    <Rectangle x:Name="EmptyIllustration" Grid.Row="2" MaxWidth="270" Height="170"
+                               Margin="12,10,12,16" VerticalAlignment="Center"
+                               Fill="#808087" Opacity="0.38" IsHitTestVisible="False" Visibility="Collapsed">
+                        <Rectangle.OpacityMask>
+                            <ImageBrush ImageSource="/AgentQuotaTray;component/Assets/SessionBeach.png" Stretch="Uniform" />
+                        </Rectangle.OpacityMask>
+                    </Rectangle>
+                    <StackPanel x:Name="Accordion" Grid.Row="2" />
+                </Grid>
+            </ScrollViewer>
+            <Canvas x:Name="SessionTransitionOverlay" Grid.Row="1" ClipToBounds="True"
+                    IsHitTestVisible="False" />
+            <Border x:Name="SettingsPanel" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
+                    Style="{StaticResource PopupSettingsPanelStyle}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock x:Name="SettingsVersionText" DockPanel.Dock="Right" Style="{StaticResource PopupVersionStyle}" />
+                            <TextBlock x:Name="SettingsTitleText" Style="{StaticResource PopupSettingsTitleStyle}" />
+                        </DockPanel>
+                        <CheckBox x:Name="ShowSessionIconCheck" Margin="0,0,0,6"
+                                  Checked="OnShowSessionIconChanged" Unchecked="OnShowSessionIconChanged" />
+                        <TextBlock x:Name="SessionStyleLabelText" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <ComboBox x:Name="SessionStyleCombo" Margin="0,0,0,9" SelectedValuePath="Tag"
+                                  SelectionChanged="OnSessionStyleChanged">
+                            <ComboBoxItem x:Name="SessionRingItem" Tag="ContextFireIceRing" />
+                            <ComboBoxItem x:Name="SessionCacheBarItem" Tag="ContextNumberWithCacheBar" />
+                            <ComboBoxItem x:Name="SessionSparkBarsItem" Tag="TokenSparkBars" />
+                        </ComboBox>
+
+                        <TextBlock x:Name="IconFolderLabel" FontSize="11" Foreground="#D4D4D8" />
+                        <DockPanel Margin="0,4,0,5">
+                            <Button x:Name="ResetIconFolder" DockPanel.Dock="Right" Content="↺" Style="{StaticResource ActionButtonStyle}" Click="OnResetIconFolder" />
+                            <Button x:Name="SelectIconFolder" DockPanel.Dock="Right" Margin="5,0" Style="{StaticResource ActionButtonStyle}" Click="OnSelectIconFolder" />
+                            <TextBlock x:Name="IconFolderPath" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="11" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <ComboBox x:Name="ImportProvider" Width="107" SelectedIndex="0" Margin="0,0,6,0">
+                                <ComboBoxItem Content="Codex" />
+                                <ComboBoxItem Content="Antigravity" />
+                            </ComboBox>
+                            <Button x:Name="ImportIconButton" Style="{StaticResource ActionButtonStyle}" Click="OnImportIcon" />
+                        </DockPanel>
+                        <CheckBox x:Name="ModelBackdropCheck" Margin="0,0,0,6" Click="OnBackdropClick" />
+                        <DockPanel Margin="0,0,0,10" Visibility="{Binding IsChecked, ElementName=ModelBackdropCheck, Converter={StaticResource BooleanToVisibility}}">
+                            <TextBlock x:Name="BackdropLabel" VerticalAlignment="Center" FontSize="11" />
+                            <TextBlock x:Name="BackdropPercent" DockPanel.Dock="Right" Width="35" TextAlignment="Right"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                            <Slider x:Name="BackdropSlider" Minimum="0" Maximum="100" TickFrequency="1"
+                                    IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Margin="8,0"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=BackdropLabel}" ValueChanged="OnBackdropOpacityChanged" />
+                        </DockPanel>
+                        <CheckBox x:Name="EnableLiveHudCheck" Margin="0,0,0,6"
+                                  Checked="OnEnableLiveHudChanged" Unchecked="OnEnableLiveHudChanged" />
+                        <StackPanel Margin="16,0,0,3"
+                                    Visibility="{Binding IsChecked, ElementName=EnableLiveHudCheck, Converter={StaticResource BooleanToVisibility}}">
+                            <StackPanel.Resources>
+                                <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                    <Setter Property="Margin" Value="0,0,0,6" />
+                                    <EventSetter Event="Click" Handler="OnHudNoticeChanged" />
+                                </Style>
+                            </StackPanel.Resources>
+                            <CheckBox x:Name="PromptCompletedHudCheck" />
+                            <CheckBox x:Name="WarmCacheHudCheck" />
+                            <CheckBox x:Name="ExpiringCacheHudCheck" />
+                            <CheckBox x:Name="ExpiredCacheHudCheck" />
+                            <CheckBox x:Name="HeavyPromptHudCheck" />
+                            <DockPanel x:Name="HeavyPromptThresholdRow" Margin="16,0,0,8"
+                                       Visibility="{Binding IsChecked, ElementName=HeavyPromptHudCheck, Converter={StaticResource BooleanToVisibility}}">
+                                <TextBlock DockPanel.Dock="Right" Text="%" Foreground="#D4D4D8"
+                                           VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <TextBox x:Name="HeavyPromptThresholdInput" DockPanel.Dock="Right" Width="48"
+                                         Margin="6,0,0,0" Padding="4,2" MaxLength="8"
+                                         Background="#27272A" Foreground="#F4F4F5" CaretBrush="#F4F4F5"
+                                         BorderBrush="#52525B" TextAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                         LostKeyboardFocus="OnHeavyPromptThresholdLostFocus" PreviewKeyDown="OnHeavyPromptThresholdKeyDown" />
+                                <TextBlock x:Name="HeavyPromptThresholdLabel" FontSize="11" Foreground="#D4D4D8"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <CheckBox x:Name="BackgroundCostHudCheck" />
+                            <CheckBox x:Name="ToolLoopHudCheck" />
+                            <CheckBox x:Name="CacheBustHudCheck" />
+                            <CheckBox x:Name="CacheTtlHudCheck" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
