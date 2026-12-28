@@ -418,6 +418,25 @@ try {
         }
     }
 
+    $programsDir = [Environment]::GetFolderPath('Programs')
+    $expectedExe = Join-Path $NewRepoPath 'publish\AgentQuotaTray.exe'
+    $exeExistsForShortcut = (Test-Path -LiteralPath $expectedExe) -or
+        ($WhatIfPreference -and (Test-Path -LiteralPath (Join-Path $OldRepoPath 'publish\AgentQuotaTray.exe')))
+    if (-not [string]::IsNullOrWhiteSpace($programsDir) -and (Test-Path -LiteralPath $programsDir) -and $exeExistsForShortcut) {
+        $startMenuLnk = Join-Path $programsDir 'Agent Quota Tray.lnk'
+        if (-not (Test-Path -LiteralPath $startMenuLnk)) {
+            if ($PSCmdlet.ShouldProcess($startMenuLnk, 'Create Start Menu shortcut for Agent Quota Tray')) {
+                $newSc = $shell.CreateShortcut($startMenuLnk)
+                $newSc.TargetPath = $expectedExe
+                $newSc.WorkingDirectory = Split-Path -Parent $expectedExe
+                $newSc.IconLocation = "$expectedExe,0"
+                $newSc.Description = 'Agent Quota Tray'
+                $newSc.Save()
+            }
+            $updatedShortcuts++
+        }
+    }
+
     if ($updatedShortcuts -gt 0) {
         $status = if ($WhatIfPreference) { 'WHATIF' } else { 'OK' }
         Add-StepResult -Status $status -Step '6. Shortcuts' -Detail "Shortcuts processed: $updatedShortcuts"
