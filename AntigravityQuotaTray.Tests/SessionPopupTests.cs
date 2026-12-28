@@ -1206,7 +1206,7 @@ public sealed class SessionPopupTests
             var popup = new SessionPopupWindow(AppLanguage.Pl);
             try
             {
-                popup.ApplySettings(new AppSettings());
+                popup.ApplySettings(new AppSettings { CachedNbpUsdPlnRate = 4.9 });
                 popup.UpdateView(new(Now, [session], new Dictionary<AiProvider, QuotaCapacityEstimate>()), Both, AppStrings.Polish);
 
                 Assert.NotNull(popup.StatsButton.ToolTip);
@@ -1271,7 +1271,7 @@ public sealed class SessionPopupTests
             var popup = new SessionPopupWindow(AppLanguage.Pl);
             try
             {
-                popup.ApplySettings(new AppSettings());
+                popup.ApplySettings(new AppSettings { CachedNbpUsdPlnRate = 4.9 });
                 popup.UpdateView(
                     new(Now, [prepaidSession, normalSession, codexSession], new Dictionary<AiProvider, QuotaCapacityEstimate>()),
                     Both,

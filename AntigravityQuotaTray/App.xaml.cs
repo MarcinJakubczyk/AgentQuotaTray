@@ -23,6 +23,7 @@ public partial class App : Application
     private ModelActivityTracker? _modelActivityTracker;
     private AutostartManager? _autostartManager;
     private AgyQuotaFetcher? _fetcher;
+    private ExchangeRateService? _exchangeRateService;
     private NanoBananaCooldownScanner? _imageCooldownScanner;
     private readonly CodexQuotaFetcher _codexFetcher = new();
     private ProviderAvailability _providers;
@@ -34,6 +35,8 @@ public partial class App : Application
     private readonly QuotaPollSchedule _antigravityPoll = new();
     private readonly QuotaPollSchedule _imageCooldownPoll = new();
     private readonly QuotaPollSchedule _codexPoll = new();
+    private readonly QuotaPollSchedule _exchangeRatePoll = new();
+    private bool _exchangeRateRefreshInFlight;
     private Task<IReadOnlyList<ModelUsageEvent>>? _modelReadTask;
     private CodexQuotaReading? _displayedCodex;
     private DateTimeOffset _lastTickUtc;
@@ -57,6 +60,7 @@ public partial class App : Application
     private static readonly TimeSpan CodexPollInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ImageCooldownPollInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan AntigravityRetryInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ExchangeRateCheckInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan PopupRefreshCooldown = TimeSpan.FromSeconds(15);
 
     private AppSettings _settings = new();
@@ -90,6 +94,7 @@ public partial class App : Application
             _modelActivityTracker = new ModelActivityTracker(logger: _logger);
             _autostartManager = new AutostartManager();
             _fetcher = new AgyQuotaFetcher(logger: _logger);
+            _exchangeRateService = new ExchangeRateService(logger: _logger);
             _imageCooldownScanner = new NanoBananaCooldownScanner(logger: _logger);
 
             _settings = _settingsStore.Load();
@@ -154,6 +159,7 @@ public partial class App : Application
 
             _logger.Info($"Startup complete. Tray icon initialized. Triggering initial quota fetch.");
             RequestQuotaRefresh();
+            _ = RefreshExchangeRateAsync();
             RestorePinnedPopups();
             _ = ReloadHistoryAsync();
             _ = StartSessionMonitorAsync(_sessionMonitor);
@@ -194,6 +200,7 @@ public partial class App : Application
 
         _popup.RefreshRequested += RequestQuotaRefresh;
         _popup.SettingsChanged += OnSettingsChanged;
+        _popup.ExchangeRateResetToAutoRequested += () => _ = RefreshExchangeRateAsync();
         _popup.PinChanged += _ => QueuePopupSettingsSave();
         _popup.OpenDataFolderRequested += OpenDataFolder;
         _popup.ExitRequested += ShutdownApp;
@@ -473,6 +480,10 @@ public partial class App : Application
         var checkCodex = _codexPoll.TryStart(now, CodexPollInterval);
         var checkImageCooldown = _imageCooldownPoll.TryStart(now, ImageCooldownPollInterval);
         var checkAntigravity = _antigravityPoll.TryStart(now, AntigravityPollInterval);
+        if (_exchangeRatePoll.TryStart(now, ExchangeRateCheckInterval))
+        {
+            _ = RefreshExchangeRateAsync();
+        }
         if (!checkCodex && !checkAntigravity && !checkImageCooldown)
         {
             return;
@@ -950,6 +961,40 @@ public partial class App : Application
         }
     }
 
+    private async Task RefreshExchangeRateAsync()
+    {
+        if (_shuttingDown || _exchangeRateService is null || _exchangeRateRefreshInFlight)
+        {
+            return;
+        }
+
+        _exchangeRateRefreshInFlight = true;
+        try
+        {
+            var result = await _exchangeRateService.RefreshIfNeededAsync(_settings);
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            if (result.SettingsModified)
+            {
+                _settingsStore?.Save(_settings);
+                _sessionTrayManager?.ApplySettings(_settings);
+                UpdateDisplay();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warn("Exchange rate refresh failed.", ex);
+        }
+        finally
+        {
+            _exchangeRateRefreshInFlight = false;
+            _exchangeRatePoll.Complete();
+        }
+    }
+
     private void OnAutostartToggledFromMenu(bool enabled)
     {
         _settings.AutostartEnabled = enabled;
@@ -1031,6 +1076,7 @@ public partial class App : Application
         }
 
         _singleInstanceMutex?.Dispose();
+        _exchangeRateService?.Dispose();
         base.OnExit(e);
     }
 }

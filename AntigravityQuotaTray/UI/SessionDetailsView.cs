@@ -32,6 +32,7 @@ internal sealed class SessionDetailsView : StackPanel
     private QuotaCapacityEstimate? _capacity;
     private StringBundle? _strings;
     private QuotaWindows _windows;
+    private double? _usdPlnRate;
     private readonly TextBlock _totals = Caption("");
 
     public SessionDetailsView()
@@ -86,12 +87,12 @@ internal sealed class SessionDetailsView : StackPanel
     }
 
     public void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings,
-        QuotaWindows windows = QuotaWindows.Both, bool showDiagnostics = false)
+        QuotaWindows windows = QuotaWindows.Both, bool showDiagnostics = false, double? usdPlnRate = null)
     {
         var previous = _previous;
         var dataChanged = !ReferenceEquals(previous?.Log, session.Log) || !ReferenceEquals(previous?.Receipts, session.Receipts) ||
             previous?.Tokens != session.Tokens || previous?.Cost != session.Cost || previous?.PrepaidCredits != session.PrepaidCredits ||
-            _capacity != capacity || _strings != strings || _windows != windows;
+            _capacity != capacity || _strings != strings || _windows != windows || _usdPlnRate != usdPlnRate;
         var adviceChanged = dataChanged || previous?.RunState != session.RunState || previous?.CacheWarmth != session.CacheWarmth ||
             previous?.CacheTtl.HasValue != session.CacheTtl.HasValue;
         var labels = strings.Analytics;
@@ -110,7 +111,7 @@ internal sealed class SessionDetailsView : StackPanel
                 $"{labels.Cache} {SessionPopupText.Number(session.Tokens.Cache, strings)} · " +
                 $"{labels.Output} {SessionPopupText.Number(session.Tokens.Out, strings)} · " +
                 $"{labels.Total} {SessionPopupText.Number(session.Tokens.Total, strings)}";
-            _timeline.Update(session, capacity, strings, windows);
+            _timeline.Update(session, capacity, strings, windows, usdPlnRate);
         }
         if (showDiagnostics && (adviceChanged || _coach.Children.Count == 0))
         {
@@ -126,6 +127,7 @@ internal sealed class SessionDetailsView : StackPanel
         _capacity = capacity;
         _strings = strings;
         _windows = windows;
+        _usdPlnRate = usdPlnRate;
         if (dataChanged)
         {
             RenderMode();
@@ -346,13 +348,14 @@ internal sealed class SessionDetailsView : StackPanel
                 {
                     if (isExpanded) _expandedPrompts.Add(promptIndex);
                     else _expandedPrompts.Remove(promptIndex);
-                }));
+                },
+                usdPlnRate: _usdPlnRate));
         }
     }
 
     internal static Border RenderReceipt(UserPromptReceipt receipt, StringBundle strings,
         QuotaWindows windows = QuotaWindows.Both, IReadOnlyList<SessionTurn>? turns = null,
-        bool expanded = false, Action<bool>? onToggle = null)
+        bool expanded = false, Action<bool>? onToggle = null, double? usdPlnRate = null)
     {
         var labels = strings.Analytics;
         var polish = strings.NumberLocale == "pl-PL";
@@ -367,7 +370,7 @@ internal sealed class SessionDetailsView : StackPanel
         var quotaWeight = Math.Max(0, receipt.WeightedTokens - receipt.PrepaidCredits.CreditWeight);
         var mainObserved = coverage > 0 && coverage >= SessionPopupText.Weight(receipt.QuotaWeights, primary, quotaWeight) - 1e-8;
         var cost = Heading(hasPrepaid || showsQuota
-            ? SessionPopupText.CostSummary(receipt.Cost, receipt.PrepaidCredits, strings, windows, mainObserved ? "" : "~")
+            ? SessionPopupText.CostSummary(receipt.Cost, receipt.PrepaidCredits, strings, windows, mainObserved ? "" : "~", usdPlnRate: usdPlnRate)
             : $"{SessionPopupText.CompactTokens(receipt.Tokens.Total, strings)} tok");
         cost.Foreground = hasPrepaid || showsQuota ? Fresh : Muted;
         if (hasPrepaid)
@@ -502,7 +505,7 @@ internal sealed class SessionDetailsView : StackPanel
         {
             var prepaidEvidence = receipt.PrepaidCredits.IsFullyObserved ? labels.Observed : labels.Estimated;
             detailsPanel.Children.Add(Caption(
-                $"{SessionPopupText.PrepaidMoney(receipt.PrepaidCredits.Credits, strings)} ({SessionPopupText.PrepaidCreditsLabel(receipt.PrepaidCredits.Credits, strings, receipt.PrepaidCredits.IsFullyObserved)}) · {prepaidEvidence}"));
+                $"{SessionPopupText.PrepaidMoney(receipt.PrepaidCredits.Credits, strings, usdPlnRate: usdPlnRate)} ({SessionPopupText.PrepaidCreditsLabel(receipt.PrepaidCredits.Credits, strings, receipt.PrepaidCredits.IsFullyObserved)}) · {prepaidEvidence}"));
         }
 
         if (receipt.Tags.Contains(PromptCostTag.ToolLoop))

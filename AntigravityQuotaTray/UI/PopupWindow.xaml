@@ -410,6 +410,34 @@
                             <ComboBoxItem x:Name="StyleRingGaugeItem" Content="Ring gauge" Tag="RingGauge" />
                         </ComboBox>
 
+                        <TextBlock x:Name="UsdPlnRateLabelText" Text="USD/PLN exchange rate" Foreground="#A1A1AA" FontSize="11" Margin="0,0,0,3" />
+                        <TextBlock x:Name="UsdPlnStatusText" FontSize="11" Foreground="#D4D4D8" TextWrapping="Wrap" Margin="0,0,0,4" Typography.NumeralAlignment="Tabular" />
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="ResetAutoRateBtn"
+                                    DockPanel.Dock="Right"
+                                    Margin="4,0,0,0"
+                                    Padding="8,3"
+                                    Style="{StaticResource ActionButtonStyle}"
+                                    Click="OnResetAutoRateClick" />
+                            <Button x:Name="ApplyManualRateBtn"
+                                    DockPanel.Dock="Right"
+                                    Margin="6,0,0,0"
+                                    Padding="8,3"
+                                    Style="{StaticResource ActionButtonStyle}"
+                                    Click="OnApplyManualRateClick" />
+                            <TextBox x:Name="ManualUsdPlnInput"
+                                     Padding="6,3"
+                                     MaxLength="12"
+                                     Background="#27272A"
+                                     Foreground="#F4F4F5"
+                                     CaretBrush="#F4F4F5"
+                                     BorderBrush="#52525B"
+                                     TextAlignment="Right"
+                                     Typography.NumeralAlignment="Tabular"
+                                     PreviewKeyDown="OnManualUsdPlnKeyDown" />
+                        </DockPanel>
+                        <TextBlock x:Name="UsdPlnErrorText" FontSize="10.5" Foreground="#F87171" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,-2,0,8" />
+
                         <CheckBox x:Name="OpenOnHoverCheck"
                                   Content="Open popup on tray icon hover"
                                   Margin="0,0,0,6"

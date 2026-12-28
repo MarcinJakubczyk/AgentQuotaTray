@@ -18,7 +18,8 @@ public sealed class SettingsStore
             new SettingsEnumConverter<PrimaryQuotaSource>(),
             new SettingsEnumConverter<TrayIconStyle>(),
             new SettingsEnumConverter<SessionIconStyle>(),
-            new SettingsEnumConverter<AppLanguage>()
+            new SettingsEnumConverter<AppLanguage>(),
+            new SettingsEnumConverter<ExchangeRateMode>()
         }
     };
 
@@ -54,6 +55,19 @@ public sealed class SettingsStore
                 if (settings.ChartRangeHours is not (6 or 24 or 168))
                 {
                     settings.ChartRangeHours = 24;
+                }
+
+                if (settings.ManualUsdPlnRate is not (> 0) || !double.IsFinite(settings.ManualUsdPlnRate.Value))
+                {
+                    settings.ManualUsdPlnRate = null;
+                }
+
+                if (settings.CachedNbpUsdPlnRate is not (> 0) || !double.IsFinite(settings.CachedNbpUsdPlnRate.Value))
+                {
+                    settings.CachedNbpUsdPlnRate = null;
+                    settings.CachedNbpEffectiveDate = null;
+                    settings.CachedNbpTableNumber = null;
+                    settings.CachedNbpFetchedUtc = null;
                 }
 
                 return settings;

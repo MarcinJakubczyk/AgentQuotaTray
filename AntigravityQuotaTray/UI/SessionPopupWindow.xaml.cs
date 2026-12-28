@@ -53,6 +53,7 @@ public partial class SessionPopupWindow : Window
     private ForegroundChat? _foregroundChat;
     private SessionKey? _lastResolvedForeground;
     private QuotaSnapshot? _quota;
+    private double? EffectiveUsdPlnRate => _settings.GetEffectiveUsdPlnRate().Rate;
     private bool ShowDiagnostics => Diagnostics.Visibility == Visibility.Visible;
     private QuotaWindows Windows(AiProvider provider) => SessionPopupText.Windows(_quota, provider);
 
@@ -470,7 +471,7 @@ public partial class SessionPopupWindow : Window
             if (row.Key == selected)
             {
                 row.Details ??= new SessionDetailsView();
-                row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings, Windows(session.Provider), ShowDiagnostics);
+                row.Details.Update(session, SessionPopupState.Capacity(_snapshot, session.Provider), _strings, Windows(session.Provider), ShowDiagnostics, EffectiveUsdPlnRate);
                 if (previousMode is { } mode)
                     row.Details.SetMode(mode);
                 row.Body.Child = row.Details;
@@ -833,7 +834,7 @@ public partial class SessionPopupWindow : Window
         }
 
         var windows = SessionPopupText.CostWindows(Windows(session.Provider), session.QuotaWeights, cost, prepaid);
-        row.Cost.Text = SessionPopupText.CostSummary(cost, prepaid, _strings, windows, "~", prepaidFirst: exhausted);
+        row.Cost.Text = SessionPopupText.CostSummary(cost, prepaid, _strings, windows, "~", prepaidFirst: exhausted, usdPlnRate: EffectiveUsdPlnRate);
         row.Cost.ToolTip = prepaid.HasUsage
             ? SessionPopupText.Tooltip(SessionPopupText.PrepaidTooltip(prepaid, _strings))
             : null;

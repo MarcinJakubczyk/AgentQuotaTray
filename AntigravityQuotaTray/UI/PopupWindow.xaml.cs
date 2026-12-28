@@ -18,6 +18,7 @@ public partial class PopupWindow : Window
     private static readonly SolidColorBrush RefreshingBrush = CreateFrozen(Color.FromRgb(96, 165, 250));
     private static readonly SolidColorBrush UnknownBrush = CreateFrozen(Color.FromRgb(148, 163, 184));
     private static readonly SolidColorBrush InactiveRangeFg = CreateFrozen(Color.FromRgb(161, 161, 170));
+    private static readonly SolidColorBrush RateInfoBrush = CreateFrozen(Color.FromRgb(212, 212, 216));
 
     private AppSettings _settings;
     private QuotaSnapshot? _snapshot;
@@ -49,6 +50,7 @@ public partial class PopupWindow : Window
     internal event Action? PositionPinned;
     public event Action? OpenDataFolderRequested;
     public event Action? ExitRequested;
+    public event Action? ExchangeRateResetToAutoRequested;
 
     public PopupWindow(AppSettings initialSettings)
     {
@@ -437,7 +439,10 @@ public partial class PopupWindow : Window
         var locale = CultureInfo.GetCultureInfo(strings.NumberLocale);
         var range = FormatRangeShort(rangeHours);
         var consumed = summary.TotalConsumed.ToString("N0", locale);
-        var cost = SessionPopupText.PrepaidMoney(summary.TotalConsumed, strings);
+        var cost = SessionPopupText.PrepaidMoney(
+            summary.TotalConsumed,
+            strings,
+            usdPlnRate: _settings.GetEffectiveUsdPlnRate().Rate);
         CreditsSpentText.Text = $"-{consumed} ({range}) · {cost}";
         CreditsChartSummaryText.Text = string.Format(locale, strings.CreditsUsedInRangeFormat, range, consumed);
         CreditsChartDeltaRangeText.Text =
@@ -595,6 +600,7 @@ public partial class PopupWindow : Window
             SelectComboByTag(PrimarySourceCombo, settings.PrimaryQuotaSource.ToString());
             ShowCodexIconCheck.IsChecked = settings.ShowCodexTrayIcon;
             SelectComboByTag(TrayStyleCombo, settings.TrayIconStyle.ToString());
+            UpdateExchangeRateDisplay(settings);
             OpenOnHoverCheck.IsChecked = settings.OpenOnHover;
             AutostartCheck.IsChecked = settings.AutostartEnabled;
         }
@@ -664,6 +670,12 @@ public partial class PopupWindow : Window
         StyleNumberItem.Content = s.StyleNumberWithWeeklyBar;
         StyleDualBarsItem.Content = s.StyleDualBars;
         StyleRingGaugeItem.Content = s.StyleRingGauge;
+        UsdPlnRateLabelText.Text = s.UsdPlnRateLabel;
+        ManualUsdPlnInput.ToolTip = s.UsdPlnManualTooltip;
+        ApplyManualRateBtn.Content = s.UsdPlnApplyManualBtn;
+        ResetAutoRateBtn.Content = s.UsdPlnResetAutoBtn;
+        ResetAutoRateBtn.ToolTip = s.UsdPlnResetAutoTooltip;
+        UpdateExchangeRateDisplay(_settings);
         OpenOnHoverCheck.Content = s.OpenOnHoverCheck;
         AutostartCheck.Content = s.AutostartCheck;
         OpenDataFolderBtn.Content = s.OpenDataFolderBtn;
@@ -952,4 +964,104 @@ public partial class PopupWindow : Window
     private void OnOpenDataFolderClick(object sender, RoutedEventArgs e) => OpenDataFolderRequested?.Invoke();
 
     private void OnExitAppClick(object sender, RoutedEventArgs e) => ExitRequested?.Invoke();
+
+    private void OnApplyManualRateClick(object sender, RoutedEventArgs e) => CommitManualRate();
+
+    private void OnManualUsdPlnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitManualRate();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            UsdPlnErrorText.Visibility = Visibility.Collapsed;
+            UpdateExchangeRateDisplay(_settings);
+            e.Handled = true;
+        }
+    }
+
+    private void OnResetAutoRateClick(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        UsdPlnErrorText.Visibility = Visibility.Collapsed;
+        _settings.UsdPlnRateMode = ExchangeRateMode.Auto;
+        UpdateExchangeRateDisplay(_settings);
+        SettingsChanged?.Invoke(_settings);
+        ExchangeRateResetToAutoRequested?.Invoke();
+    }
+
+    private void CommitManualRate()
+    {
+        if (_suppressSettingEvents) return;
+        var s = AppStrings.For(_settings.Language);
+        if (!TryParseManualUsdPlnRate(ManualUsdPlnInput.Text, out var rate))
+        {
+            UsdPlnErrorText.Text = s.UsdPlnInvalidRateError;
+            UsdPlnErrorText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        UsdPlnErrorText.Visibility = Visibility.Collapsed;
+        _settings.ManualUsdPlnRate = rate;
+        _settings.UsdPlnRateMode = ExchangeRateMode.Manual;
+        UpdateExchangeRateDisplay(_settings);
+        SettingsChanged?.Invoke(_settings);
+    }
+
+    private void UpdateExchangeRateDisplay(AppSettings settings)
+    {
+        var s = AppStrings.For(settings.Language);
+        var culture = CultureInfo.GetCultureInfo(s.NumberLocale);
+        var effective = settings.GetEffectiveUsdPlnRate();
+
+        if (effective.HasRate && effective.Rate is { } rate)
+        {
+            var rateText = rate.ToString("0.0000", culture);
+            if (effective.IsManual)
+            {
+                UsdPlnStatusText.Text = $"{rateText} PLN · {s.UsdPlnSourceManual}";
+            }
+            else
+            {
+                var source = string.IsNullOrWhiteSpace(effective.TableNumber)
+                    ? s.UsdPlnSourceNbp
+                    : $"{s.UsdPlnSourceNbp} ({effective.TableNumber})";
+                UsdPlnStatusText.Text = string.IsNullOrWhiteSpace(effective.EffectiveDate)
+                    ? $"{rateText} PLN · {source}"
+                    : $"{rateText} PLN · {source} · {effective.EffectiveDate}";
+            }
+            UsdPlnStatusText.Foreground = RateInfoBrush;
+        }
+        else
+        {
+            UsdPlnStatusText.Text = s.UsdPlnUnavailableStatus;
+            UsdPlnStatusText.Foreground = ModerateBrush;
+        }
+
+        if (!ManualUsdPlnInput.IsKeyboardFocused)
+        {
+            ManualUsdPlnInput.Text = effective.HasRate && effective.Rate is { } currentRate
+                ? currentRate.ToString("0.0000", culture)
+                : string.Empty;
+        }
+
+        ResetAutoRateBtn.IsEnabled = settings.UsdPlnRateMode == ExchangeRateMode.Manual;
+        UsdPlnErrorText.Visibility = Visibility.Collapsed;
+    }
+
+    internal static bool TryParseManualUsdPlnRate(string? raw, out double rate)
+    {
+        rate = 0;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var normalized = raw.Trim().Replace(',', '.');
+        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out rate)
+            && double.IsFinite(rate)
+            && rate is > 0 and <= 1000;
+    }
 }

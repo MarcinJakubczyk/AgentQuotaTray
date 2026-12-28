@@ -121,7 +121,17 @@ public sealed record StringBundle(
     string ProviderDisabled,
     string PrimarySourceAuto,
     string LegendCodexWeekly,
-    string ModelActivity)
+    string ModelActivity,
+    string UsdPlnRateLabel,
+    string UsdPlnSourceNbp,
+    string UsdPlnSourceManual,
+    string UsdPlnUnavailableStatus,
+    string UsdPlnManualTooltip,
+    string UsdPlnApplyManualBtn,
+    string UsdPlnResetAutoBtn,
+    string UsdPlnResetAutoTooltip,
+    string UsdPlnInvalidRateError,
+    string UsdPlnConversionUnavailableShort)
 {
     internal SessionAnalyticsStrings Analytics => NumberLocale == "pl-PL" ? SessionAnalyticsStrings.Polish : SessionAnalyticsStrings.English;
 
@@ -264,7 +274,17 @@ public static class AppStrings
         ProviderDisabled: "Disabled",
         PrimarySourceAuto: "Automatic",
         LegendCodexWeekly: "Codex weekly",
-        ModelActivity: "Model activity");
+        ModelActivity: "Model activity",
+        UsdPlnRateLabel: "USD/PLN exchange rate",
+        UsdPlnSourceNbp: "NBP Table A",
+        UsdPlnSourceManual: "Manual",
+        UsdPlnUnavailableStatus: "Unavailable (PLN conversion disabled)",
+        UsdPlnManualTooltip: "Enter a manual USD/PLN rate (e.g. 4.05)",
+        UsdPlnApplyManualBtn: "Set",
+        UsdPlnResetAutoBtn: "Auto",
+        UsdPlnResetAutoTooltip: "Reset to automatic NBP Table A rate",
+        UsdPlnInvalidRateError: "Enter a positive number (e.g. 4.05).",
+        UsdPlnConversionUnavailableShort: "PLN unavailable");
 
     public static readonly StringBundle Polish = new(
         HeaderDragTooltip: "Przeciągnij, aby przesunąć okno",
@@ -384,7 +404,17 @@ public static class AppStrings
         ProviderDisabled: "Wyłączony",
         PrimarySourceAuto: "Automatyczne",
         LegendCodexWeekly: "Codex tyg.",
-        ModelActivity: "Aktywność modeli");
+        ModelActivity: "Aktywność modeli",
+        UsdPlnRateLabel: "Kurs USD/PLN",
+        UsdPlnSourceNbp: "NBP tabela A",
+        UsdPlnSourceManual: "Ręczny",
+        UsdPlnUnavailableStatus: "Brak kursu (przeliczenie PLN niedostępne)",
+        UsdPlnManualTooltip: "Wpisz ręczny kurs USD/PLN (np. 4,05)",
+        UsdPlnApplyManualBtn: "Ustaw",
+        UsdPlnResetAutoBtn: "Auto",
+        UsdPlnResetAutoTooltip: "Przywróć automatyczny kurs NBP (tabela A)",
+        UsdPlnInvalidRateError: "Podaj dodatnią liczbę (np. 4,05).",
+        UsdPlnConversionUnavailableShort: "brak kursu PLN");
 
     public static StringBundle For(AppLanguage language) => language switch
     {

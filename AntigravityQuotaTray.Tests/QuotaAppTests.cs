@@ -836,7 +836,7 @@ public sealed class QuotaAppTests : IDisposable
                         new(now.AddHours(-2), 80, 0, 100, 3, 2336),
                         new(now.AddMinutes(-5), 69, 0, 100, 3, 2294)
                     ], 168, AppLanguage.Pl);
-                    Assert.Equal("-100 (7d) · ~4,90 zł", popup.CreditsSpentText.Text);
+                    Assert.Equal("-100 (7d) · ~$1,00 (brak kursu PLN)", popup.CreditsSpentText.Text);
 
                     // Switch to flat range -> hidden again
                     popup.UpdateChartOnly([

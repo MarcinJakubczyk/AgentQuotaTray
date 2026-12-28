@@ -71,7 +71,7 @@ internal static class SessionPopupText
     }
 
     public static string CostSummary(QuotaCost cost, PrepaidCreditCost prepaid, StringBundle strings,
-        QuotaWindows windows, string prefix, bool prepaidFirst = false)
+        QuotaWindows windows, string prefix, bool prepaidFirst = false, double? usdPlnRate = null)
     {
         var quota = Cost(cost, strings, windows, compact: true, prefix: prefix);
         if (!prepaid.HasUsage)
@@ -79,7 +79,7 @@ internal static class SessionPopupText
             return quota;
         }
 
-        var money = PrepaidMoney(prepaid.Credits, strings);
+        var money = PrepaidMoney(prepaid.Credits, strings, usdPlnRate: usdPlnRate);
         if (quota.Length == 0)
         {
             return money;
@@ -89,20 +89,29 @@ internal static class SessionPopupText
     }
 
     internal const double UsdPerCredit = 0.01;
-    internal const double PlnPerCredit = 0.049;
 
-    public static string PrepaidMoney(double credits, StringBundle strings, string prefix = "~")
+    public static string PrepaidMoney(double credits, StringBundle strings, string prefix = "~", double? usdPlnRate = null)
     {
         var culture = Culture(strings);
         var polish = strings.NumberLocale == "pl-PL";
-        var amount = credits * (polish ? PlnPerCredit : UsdPerCredit);
         if (polish)
         {
-            return amount is > 0 and < 0.01
-                ? $"{prefix}<{0.01.ToString("0.00", culture)} zł"
-                : $"{prefix}{amount.ToString("0.00", culture)} zł";
+            if (usdPlnRate is > 0 && double.IsFinite(usdPlnRate.Value))
+            {
+                var plnAmount = credits * UsdPerCredit * usdPlnRate.Value;
+                return plnAmount is > 0 and < 0.01
+                    ? $"{prefix}<{0.01.ToString("0.00", culture)} zł"
+                    : $"{prefix}{plnAmount.ToString("0.00", culture)} zł";
+            }
+
+            var fallbackUsd = credits * UsdPerCredit;
+            var usdText = fallbackUsd is > 0 and < 0.01
+                ? $"{prefix}<${0.01.ToString("0.00", culture)}"
+                : $"{prefix}${fallbackUsd.ToString("0.00", culture)}";
+            return $"{usdText} ({strings.UsdPlnConversionUnavailableShort})";
         }
 
+        var amount = credits * UsdPerCredit;
         return amount is > 0 and < 0.01
             ? $"{prefix}<${0.01.ToString("0.00", culture)}"
             : $"{prefix}${amount.ToString("0.00", culture)}";

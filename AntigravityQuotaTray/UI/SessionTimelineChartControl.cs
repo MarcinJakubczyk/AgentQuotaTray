@@ -50,6 +50,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
     private long _peakTokens;
     private long _peakContext;
     private QuotaWindows _windows;
+    private double? _usdPlnRate;
 
     public SessionTimelineChartControl()
     {
@@ -64,7 +65,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
 
     internal SessionTimelineMode Mode { get; private set; }
 
-    internal void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings, QuotaWindows windows = QuotaWindows.Both)
+    internal void Update(ConversationSession session, QuotaCapacityEstimate capacity, StringBundle strings, QuotaWindows windows = QuotaWindows.Both, double? usdPlnRate = null)
     {
         if (!ReferenceEquals(_turns, session.Turns) || _provider != session.Provider || _nonInteractive != session.Log.IsNonInteractive)
         {
@@ -104,6 +105,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             _windows = _costs.Any(cost => cost.Weekly.HasValue) ? QuotaWindows.Weekly : QuotaWindows.FiveHour;
         }
         _strings = strings;
+        _usdPlnRate = usdPlnRate;
         UpdateSpending();
     }
 
@@ -325,7 +327,7 @@ public sealed class SessionTimelineChartControl : FrameworkElement
             left += DrawLabel(drawing, _strings.NumberLocale == "pl-PL" ? "Maks." : "Max.", left, 17, Muted) + 10;
         }
         if (hasQuota) Legend(Fresh, QuotaLabel(_peakQuota));
-        if (_peakCredits > 0) Legend(Output, SessionPopupText.PrepaidMoney(_peakCredits, _strings));
+        if (_peakCredits > 0) Legend(Output, SessionPopupText.PrepaidMoney(_peakCredits, _strings, usdPlnRate: _usdPlnRate));
         if (!hasQuota && _peakCredits == 0)
         {
             left += DrawLabel(drawing, _strings.TooltipNoData, left, 17, Muted) + 13;
@@ -410,14 +412,14 @@ public sealed class SessionTimelineChartControl : FrameworkElement
         var tokens = turn.Tokens;
         var labels = _strings.Analytics;
         var cost = _costs[index];
-        var spending = cost.Credits > 0 ? SessionPopupText.PrepaidMoney(cost.Credits, _strings) :
+        var spending = cost.Credits > 0 ? SessionPopupText.PrepaidMoney(cost.Credits, _strings, usdPlnRate: _usdPlnRate) :
             Percent(cost) is { } percent ? QuotaLabel(percent) : _strings.TooltipNoData;
         if (ShowTotals)
         {
             var (quota, credits) = _totals[index];
             var values = new List<string>();
             if (quota.HasValue) values.Add(QuotaLabel(quota.Value));
-            if (credits > 0) values.Add(SessionPopupText.PrepaidMoney(credits, _strings));
+            if (credits > 0) values.Add(SessionPopupText.PrepaidMoney(credits, _strings, usdPlnRate: _usdPlnRate));
             if (values.Count > 0) spending += $"\n{TotalLabel} · {string.Join(" · ", values)}";
         }
         var tags = new List<string>();

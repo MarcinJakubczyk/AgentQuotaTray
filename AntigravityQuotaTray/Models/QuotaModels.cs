@@ -73,6 +73,22 @@ public enum AppLanguage
     Pl
 }
 
+public enum ExchangeRateMode
+{
+    Auto,
+    Manual
+}
+
+public readonly record struct EffectiveExchangeRate(
+    double? Rate,
+    ExchangeRateMode Mode,
+    string? EffectiveDate,
+    string? TableNumber)
+{
+    public bool HasRate => Rate is > 0 && double.IsFinite(Rate.Value);
+    public bool IsManual => Mode == ExchangeRateMode.Manual;
+}
+
 public sealed record QuotaBucket(
     string ModelGroup,
     string LimitType,
@@ -365,4 +381,30 @@ public sealed class AppSettings
     public PopupZoomSettings SessionPopupZoom { get; set; } = new();
     public bool RestoreSessionPopup { get; set; }
     public bool? SessionPopupAboveQuota { get; set; }
+    public ExchangeRateMode UsdPlnRateMode { get; set; } = ExchangeRateMode.Auto;
+    public double? ManualUsdPlnRate { get; set; }
+    public double? CachedNbpUsdPlnRate { get; set; }
+    public string? CachedNbpEffectiveDate { get; set; }
+    public string? CachedNbpTableNumber { get; set; }
+    public DateTimeOffset? CachedNbpFetchedUtc { get; set; }
+
+    public EffectiveExchangeRate GetEffectiveUsdPlnRate()
+    {
+        if (UsdPlnRateMode == ExchangeRateMode.Manual)
+        {
+            var manual = ManualUsdPlnRate is > 0 && double.IsFinite(ManualUsdPlnRate.Value)
+                ? ManualUsdPlnRate
+                : null;
+            return new EffectiveExchangeRate(manual, ExchangeRateMode.Manual, null, null);
+        }
+
+        var cached = CachedNbpUsdPlnRate is > 0 && double.IsFinite(CachedNbpUsdPlnRate.Value)
+            ? CachedNbpUsdPlnRate
+            : null;
+        return new EffectiveExchangeRate(
+            cached,
+            ExchangeRateMode.Auto,
+            cached.HasValue ? CachedNbpEffectiveDate : null,
+            cached.HasValue ? CachedNbpTableNumber : null);
+    }
 }
